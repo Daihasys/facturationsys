@@ -99,6 +99,9 @@ function Sales() {
 
   const incrementQuantity = (product) => {
     const existingItem = cart.find(item => item.id === product.id);
+    const currentQty = existingItem ? existingItem.quantity : 0;
+    // Don't add if already at or above stock limit
+    if (currentQty >= (product.stock || 0)) return;
     const effectivePrice = getEffectivePrice(product);
     if (existingItem) {
       setCart(cart.map(item =>
@@ -159,11 +162,16 @@ function Sales() {
       });
       setIsSuccessModalOpen(true);
       setCart([]);
-      // Optionally, refresh products to update stock, once that's implemented
-      // fetchProducts(); 
+      // Refresh products to update stock
+      fetchProducts();
     } catch (error) {
-      console.error("Error en handleProcessSale:", error);
-      alert(`Error: ${error.message}`);
+      // Handle stock errors specially
+      if (error.message && error.message.includes('STOCK_INSUFFICIENT')) {
+        setErrorMessage('Stock insuficiente para completar la venta. Verifica las cantidades.');
+      } else {
+        setErrorMessage(error.message || 'Error al procesar la venta');
+      }
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -244,7 +252,12 @@ function Sales() {
                         <Package size={48} className="text-white" />
                       )}
                     </div>
-                    <h3 className="font-semibold text-sm mb-1">{product.name}</h3>
+                    <div className="flex items-center justify-between mb-1">
+                      <h3 className="font-semibold text-sm">{product.name}</h3>
+                      <span className={`text-xs ${(product.stock || 0) === 0 ? 'text-red-500 font-bold' : (product.stock || 0) <= 10 ? 'text-yellow-600 font-bold' : 'text-gray-400'}`}>
+                        {(product.stock || 0) === 0 ? 'Agotado' : `${product.stock} uds`}
+                      </span>
+                    </div>
                     {product.tiene_oferta ? (
                       <div className="mb-3">
                         <span className="text-gray-400 text-xs line-through mr-2">${product.precio_venta.toFixed(2)}</span>
@@ -265,9 +278,20 @@ function Sales() {
                           onChange={(e) => handleQuantityChange(product, e.target.value)}
                           className="w-10 text-center bg-transparent font-semibold text-gray-700"
                         />
-                        <button onClick={() => incrementQuantity(product)} className="bg-havelock-blue-400 text-white rounded-full w-7 h-7 flex items-center justify-center hover:bg-havelock-blue-500 transition-colors">
-                          <Plus size={16} />
-                        </button>
+                        {product.stock > 0 ? (
+                        <>
+                          <button onClick={() => incrementQuantity(product)}
+                            disabled={cartQuantity >= product.stock}
+                            className={`rounded-full w-7 h-7 flex items-center justify-center transition-colors ${cartQuantity >= product.stock
+                              ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                              : 'bg-havelock-blue-400 text-white hover:bg-havelock-blue-500'
+                              }`}>
+                            <Plus size={16} />
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-red-500 text-xs font-bold">Agotado</span>
+                      )}
                       </div>
                     </div>
                   </div>

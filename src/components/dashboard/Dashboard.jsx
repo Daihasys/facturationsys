@@ -153,6 +153,7 @@ function Dashboard() {
     salesByUser: [],
     dailyProfit: { ganancia: 0 },
     monthlyTotal: { total: "0.00" },
+    lowStockProducts: [],
     loading: true
   });
 
@@ -165,21 +166,24 @@ function Dashboard() {
           bestSellersRes,
           salesByUserRes,
           dailyProfitRes,
-          monthlyTotalRes
+          monthlyTotalRes,
+          lowStockRes
         ] = await Promise.all([
           fetch('http://localhost:4000/api/dashboard/monthly-sales'),
           fetch('http://localhost:4000/api/dashboard/best-sellers'),
           fetch('http://localhost:4000/api/dashboard/sales-by-user?period=day'),
           fetch('http://localhost:4000/api/dashboard/daily-profit'),
-          fetch('http://localhost:4000/api/dashboard/monthly-total')
+          fetch('http://localhost:4000/api/dashboard/monthly-total'),
+          fetch('http://localhost:4000/api/inventory/low-stock?threshold=10')
         ]);
 
-        const [monthlySales, bestSellers, salesByUser, dailyProfit, monthlyTotal] = await Promise.all([
+        const [monthlySales, bestSellers, salesByUser, dailyProfit, monthlyTotal, lowStock] = await Promise.all([
           monthlySalesRes.json(),
           bestSellersRes.json(),
           salesByUserRes.json(),
           dailyProfitRes.json(),
-          monthlyTotalRes.json()
+          monthlyTotalRes.json(),
+          lowStockRes.json()
         ]);
 
         setDashboardData({
@@ -188,6 +192,7 @@ function Dashboard() {
           salesByUser,
           dailyProfit,
           monthlyTotal,
+          lowStockProducts: Array.isArray(lowStock) ? lowStock : [],
           loading: false
         });
       } catch (error) {
@@ -284,6 +289,33 @@ function Dashboard() {
       id: 'precio_dolar',
       permission: 'dashboard:view_precio_dolar',
       component: <DollarDisplay />
+    },
+    {
+      id: 'stock_bajo',
+      permission: 'dashboard:view_productos_vendidos',
+      component: (
+        <div className="min-h-[174px] bg-red-50 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] h-full border border-red-200">
+          <h4 className="text-[20px] font-semibold text-red-700">
+            Stock Bajo
+          </h4>
+          {dashboardData.lowStockProducts.length > 0 ? (
+            <div>
+              <p className="text-[36px] font-semibold text-red-600 text-right">
+                {dashboardData.lowStockProducts.length}
+              </p>
+              <p className="text-xs text-red-500 mt-1">
+                {dashboardData.lowStockProducts.slice(0, 3).map(p => p.name).join(', ')}
+                {dashboardData.lowStockProducts.length > 3 && ` y ${dashboardData.lowStockProducts.length - 3} más`}
+              </p>
+            </div>
+          ) : (
+            <div>
+              <p className="text-[36px] font-semibold text-green-600 text-right">0</p>
+              <p className="text-xs text-green-500 mt-1">Todo en orden</p>
+            </div>
+          )}
+        </div>
+      )
     }
   ];
 

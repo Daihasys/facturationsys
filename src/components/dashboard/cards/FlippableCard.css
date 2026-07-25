@@ -1,9 +1,10 @@
 /* Flippable Card Styles - Animación de volteo 3D */
+/* Usa CSS Grid para mantener ambas caras en el flujo del documento,
+   evitando que el contenedor colapse a 0px de altura. */
 
 .flippable-card-container {
   position: relative;
   width: 100%;
-  height: 100%;
   perspective: 1000px;
   /* Profundidad 3D */
 }
@@ -11,9 +12,13 @@
 .flippable-card {
   position: relative;
   width: 100%;
-  height: 100%;
   transition: transform 0.6s;
   transform-style: preserve-3d;
+  /* Grid overlay: ambas caras ocupan la misma celda y se superponen,
+     pero ambas contribuyen a la altura del contenedor */
+  display: grid;
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
 }
 
 .flippable-card.flipped {
@@ -21,9 +26,9 @@
 }
 
 .flippable-card-face {
-  position: absolute;
-  width: 100%;
-  height: 100%;
+  /* Ambas caras en la misma celda del grid = se superponen */
+  grid-column: 1;
+  grid-row: 1;
   backface-visibility: hidden;
   -webkit-backface-visibility: hidden;
 }

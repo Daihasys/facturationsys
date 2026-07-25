@@ -56,9 +56,10 @@ export default function Sidebar({ children }) {
             {/* Botón para expandir o contraer la barra lateral */}
             <button
               onClick={() => setExpanded((curr) => !curr)}
-              className="p-1.5 rounded-lg bg-havelock-blue-300 hover:bg-havelock-blue-200 text-white"
+              className="p-2 rounded-xl bg-havelock-blue-300 hover:bg-havelock-blue-200 active:scale-95 text-white shadow-sm hover:shadow-md transition-all duration-200 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100"
+              title={expanded ? "Colapsar menú" : "Expandir menú"}
             >
-              {expanded ? <ChevronFirst /> : <ChevronLast />}
+              {expanded ? <ChevronFirst size={20} /> : <ChevronLast size={20} />}
             </button>
           </div>
 
@@ -88,7 +89,11 @@ export default function Sidebar({ children }) {
                 <h4 className="font-semibold">{user?.name || "Guest"}</h4>
                 <span className="text-xs text-havelock-blue-100">{user?.role || "No Role"}</span>
               </div>
-              <button onClick={toggleDropdown} className="p-1.5 rounded-lg hover:bg-havelock-blue-300 text-havelock-blue-100 hover:text-white">
+              <button
+                onClick={toggleDropdown}
+                className="p-1.5 rounded-lg hover:bg-havelock-blue-300 text-havelock-blue-100 hover:text-white active:scale-90 transition-all duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100"
+                title="Más opciones"
+              >
                 <MoreVertical size={20} />
               </button>
             </div>
@@ -168,11 +173,11 @@ export function SidebarItem({ icon, text, active, alert, onClick, to, requiredPe
         onClick={onClick}
         className={`
           relative flex items-center py-2 my-1
-          font-medium rounded-md cursor-pointer
-          transition-colors group
+          font-medium rounded-lg cursor-pointer
+          transition-all duration-200 ease-in-out group
           ${active
             ? "bg-havelock-blue-500 text-white shadow-md"
-            : "hover:bg-havelock-blue-300 text-havelock-blue-50 hover:text-white"
+            : "hover:bg-havelock-blue-300 text-havelock-blue-50 hover:text-white active:scale-95"
           }
           ${expanded ? "px-3" : "justify-center"}
       `}

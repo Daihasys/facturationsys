@@ -316,15 +316,20 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
           {product && (
             <div>
-              <label className="block text-sm font-medium text-gray-700">
-                Stock Actual
+              <label htmlFor="stock" className="block text-sm font-medium text-gray-700">
+                Stock Actual <span className="text-xs text-gray-400">(ajuste manual)</span>
               </label>
               <input
                 type="number"
+                id="stock"
+                name="stock"
                 value={formData.stock}
-                disabled
-                className="mt-1 block w-full px-3 py-2 border border-gray-200 rounded-md bg-gray-50 text-gray-500 sm:text-sm cursor-not-allowed"
+                onChange={handleChange}
+                placeholder="Ej: 100"
+                min="0"
+                className={getInputClass('stock')}
               />
+              {errors.stock && <p className="text-red-500 text-xs mt-1">{errors.stock}</p>}
             </div>
           )}
           {!product && (

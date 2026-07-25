@@ -294,24 +294,32 @@ function Dashboard() {
       id: 'stock_bajo',
       permission: 'dashboard:view_productos_vendidos',
       component: (
-        <div className="min-h-[174px] bg-red-50 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] h-full border border-red-200">
-          <h4 className="text-[20px] font-semibold text-red-700">
-            Stock Bajo
-          </h4>
+        <div className="min-h-[174px] bg-havelock-blue-400 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] h-full relative overflow-hidden">
+          {/* Barra indicadora superior: amarilla si hay stock bajo, verde si todo ok */}
+          <div className={`absolute top-0 left-0 right-0 h-1 ${dashboardData.lowStockProducts.length > 0 ? 'bg-amber-400' : 'bg-green-400'}`} />
+
+          <div className="flex justify-between items-start">
+            <h4 className="text-[20px] font-semibold text-white">
+              Stock Bajo
+            </h4>
+            {/* Indicador de estado: punto */}
+            <span className={`inline-block w-3 h-3 rounded-full mt-1.5 ${dashboardData.lowStockProducts.length > 0 ? 'bg-amber-400' : 'bg-green-400'}`} />
+          </div>
+
           {dashboardData.lowStockProducts.length > 0 ? (
             <div>
-              <p className="text-[36px] font-semibold text-red-600 text-right">
+              <p className="text-[36px] font-semibold text-white text-right">
                 {dashboardData.lowStockProducts.length}
               </p>
-              <p className="text-xs text-red-500 mt-1">
+              <p className="text-xs text-havelock-blue-100 mt-1 truncate">
                 {dashboardData.lowStockProducts.slice(0, 3).map(p => p.name).join(', ')}
                 {dashboardData.lowStockProducts.length > 3 && ` y ${dashboardData.lowStockProducts.length - 3} más`}
               </p>
             </div>
           ) : (
             <div>
-              <p className="text-[36px] font-semibold text-green-600 text-right">0</p>
-              <p className="text-xs text-green-500 mt-1">Todo en orden</p>
+              <p className="text-[36px] font-semibold text-white text-right">0</p>
+              <p className="text-xs text-havelock-blue-100 mt-1">Todo en orden</p>
             </div>
           )}
         </div>
@@ -431,11 +439,8 @@ function Dashboard() {
         </div>
       )}
 
-      {/* Top Blocks - Dynamic Grid */}
-      <div className={`grid gap-6 w-full mb-6 ${visibleTopWidgets.length === 3 ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3' :
-        visibleTopWidgets.length === 2 ? 'grid-cols-1 sm:grid-cols-2' :
-          'grid-cols-1 max-w-md mx-auto'
-        }`}>
+      {/* Top Blocks - Responsive Grid */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6 w-full mb-6">
         {visibleTopWidgets.map((widget, index) => (
           <React.Fragment key={index}>
             {widget.component}
@@ -443,9 +448,8 @@ function Dashboard() {
         ))}
       </div>
 
-      {/* Bottom Charts - Dynamic Grid */}
-      <div className={`grid gap-6 w-full ${visibleBottomWidgets.length >= 2 ? 'grid-cols-1 lg:grid-cols-2' : 'grid-cols-1'
-        }`}>
+      {/* Bottom Charts - Responsive Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 w-full">
         {visibleBottomWidgets.map((widget, index) => {
           // Logic to make the last item span full width if there's an odd number of items (e.g., 3 items)
           const isLastItem = index === visibleBottomWidgets.length - 1;

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import { Search, PlusCircle, Trash2, ShoppingCart, Plus, Minus, Package } from 'lucide-react';
+import { Search, Trash2, ShoppingCart, Plus, Minus, Package } from 'lucide-react';
+import api from '../../utils/apiClient';
 import SaleSuccessModal from '../modals/SaleSuccessModal';
 import ErrorModal from '../modals/ErrorModal';
 import { printThermalTicket } from '../../utils/printThermalTicket';
@@ -7,7 +8,7 @@ import { useAuth } from '../../context/AuthContext';
 import DollarDisplay from '../dashboard/cards/DollarDisplay';
 
 function Sales() {
-  const { token } = useAuth();
+  const { user } = useAuth();
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
 
@@ -20,21 +21,9 @@ function Sales() {
   const [errorMessage, setErrorMessage] = useState('');
   const [isEmptyCartModalOpen, setIsEmptyCartModalOpen] = useState(false);
 
-  const getHeaders = () => ({
-    'Content-Type': 'application/json',
-    'x-auth-token': token,
-  });
-
   const fetchProducts = async () => {
     try {
-      // Use endpoint that includes offer information
-      const response = await fetch('http://localhost:4000/api/products/with-offers', {
-        headers: getHeaders()
-      });
-      if (!response.ok) {
-        throw new Error('Network response was not ok');
-      }
-      const data = await response.json();
+      const data = await api.get('/api/products/with-offers');
       setProducts(data);
     } catch (error) {
       console.error("Error al obtener los productos:", error);
@@ -136,23 +125,13 @@ function Sales() {
     }
 
     const saleDataToSubmit = {
-      userId: 1, // Hardcoded user ID for now
+      userId: user?.id || 1,
       cart: cart,
       total: total
     };
 
     try {
-      const response = await fetch('http://localhost:4000/api/sales', {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify(saleDataToSubmit),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || 'Error al procesar la venta');
-      }
+      const result = await api.post('/api/sales', saleDataToSubmit);
 
       // Store sale data for the modal and printing
       setSaleData({
@@ -177,13 +156,7 @@ function Sales() {
 
   const handlePrintTicket = async (saleId) => {
     try {
-      const response = await fetch(`http://localhost:4000/api/sales/${saleId}/ticket`, {
-        headers: getHeaders()
-      });
-      if (!response.ok) {
-        throw new Error('Error al obtener los datos del ticket.');
-      }
-      const ticketData = await response.json();
+      const ticketData = await api.get(`/api/sales/${saleId}/ticket`);
       printThermalTicket(ticketData);
     } catch (error) {
       console.error('Error printing ticket:', error);

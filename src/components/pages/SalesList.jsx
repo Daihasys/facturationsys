@@ -1,11 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { Eye, Printer, XCircle, Search } from 'lucide-react';
+import api from '../../utils/apiClient';
 import SaleDetailsModal from '../modals/SaleDetailsModal';
 import SuccessModal from '../modals/SuccessModal';
 import ErrorModal from '../modals/ErrorModal';
-import SaleTicket from '../tickets/SaleTicket';
-import ReactDOM from 'react-dom/client';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { printThermalTicket } from '../../utils/printThermalTicket';
 
@@ -22,19 +21,10 @@ function SalesList() {
   const navigate = useNavigate();
   const { token, hasPermission } = useAuth();
 
-  const getHeaders = () => ({
-    'Content-Type': 'application/json',
-    'x-auth-token': token,
-  });
-
   const fetchSales = async () => {
     setLoading(true);
     try {
-      const response = await fetch('http://localhost:4000/api/sales', { headers: getHeaders() });
-      if (!response.ok) {
-        throw new Error('Network response was not ok');
-      }
-      const data = await response.json();
+      const data = await api.get('/api/sales');
       setSales(data);
     } catch (error) {
       console.error("Error al obtener las ventas:", error);
@@ -64,14 +54,7 @@ function SalesList() {
       return;
     }
     try {
-      const response = await fetch(`http://localhost:4000/api/sales/${saleId}/void`, {
-        method: 'PUT',
-        headers: getHeaders(),
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || 'Error al anular la venta');
-      }
+      const result = await api.put(`/api/sales/${saleId}/void`, {});
       setSuccessMessage(result.message);
       setIsSuccessModalOpen(true);
       fetchSales();
@@ -94,22 +77,14 @@ function SalesList() {
       }
 
       // AHORA SÍ: Obtener datos completos del ticket
-      const response = await fetch(`http://localhost:4000/api/sales/${saleId}/ticket`, { headers: getHeaders() });
-      if (!response.ok) {
-        throw new Error('Error al obtener los datos del ticket.');
-      }
-      const ticketData = await response.json();
+      const ticketData = await api.get(`/api/sales/${saleId}/ticket`);
 
       // Imprimir ticket
       printThermalTicket(ticketData);
 
       // Marcar como impreso si es la primera vez
       if (!ticketData.ticket_impreso) {
-        await fetch(`http://localhost:4000/api/sales/${saleId}/mark-printed`, {
-          method: 'POST',
-          headers: getHeaders()
-        });
-
+        await api.post(`/api/sales/${saleId}/mark-printed`, {});
         // Recargar lista para actualizar indicador visual
         fetchSales();
       }

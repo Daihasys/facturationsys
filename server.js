@@ -144,7 +144,34 @@ function recordMovement(productoId, tipo, cantidad, usuarioId, referenciaTipo, r
   });
 }
 
+// ============ Promise-based SQLite wrappers ============
+// Wraps db.get, db.run, db.all in Promises for use with async/await
+function dbGet(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.get(sql, params, (err, row) => {
+      if (err) reject(err);
+      else resolve(row);
+    });
+  });
+}
 
+function dbRun(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.run(sql, params, function (err) {
+      if (err) reject(err);
+      else resolve({ lastID: this.lastID, changes: this.changes });
+    });
+  });
+}
+
+function dbAll(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => {
+      if (err) reject(err);
+      else resolve(rows);
+    });
+  });
+}
 
 
 function initializeDatabase() {
@@ -860,39 +887,6 @@ app.get("/api/sales", (req, res) => {
   });
 });
 
-// Get ticket data for printing - MUST come before /api/sales/:id
-app.get("/api/sales/:id/ticket", (req, res) => {
-  const { id } = req.params;
-
-  // Get factura data
-  const facturaSql = `SELECT f.id as factura_id, f.total_usd, f.fecha_factura, u.nombre_completo as usuario_nombre
-    FROM facturas f JOIN usuarios u ON f.usuario_id = u.id WHERE f.id = ?`;
-
-  db.get(facturaSql, [id], (err, factura) => {
-    if (err || !factura) {
-      return res.status(404).json({ error: "Factura no encontrada." });
-    }
-
-    // Get products
-    const productosSql = `SELECT fd.cantidad, fd.precio_unitario_usd, fd.subtotal_usd, p.nombre
-      FROM factura_detalles fd JOIN productos p ON fd.producto_id = p.id WHERE fd.factura_id = ?`;
-
-    db.all(productosSql, [id], (prodErr, productos) => {
-      if (prodErr) {
-        return res.status(500).json({ error: "Error al obtener productos de la factura." });
-      }
-
-      res.json({
-        factura_id: factura.factura_id,
-        total_usd: factura.total_usd,
-        fecha_factura: factura.fecha_factura,
-        usuario_nombre: factura.usuario_nombre,
-        productos: productos
-      });
-    });
-  });
-});
-
 app.get("/api/sales/:id", (req, res) => {
   const { id } = req.params;
   const sql = `SELECT fd.cantidad, fd.precio_unitario_usd, fd.subtotal_usd, p.nombre as producto_nombre, p.barcode as producto_barcode
@@ -906,161 +900,117 @@ app.get("/api/sales/:id", (req, res) => {
   });
 });
 
-// Create new sale
-app.post("/api/sales", (req, res) => {
+// Create new sale — refactored with async/await
+app.post("/api/sales", async (req, res) => {
   const { userId, cart, total } = req.body;
 
   if (!userId || !cart || !Array.isArray(cart) || cart.length === 0 || !total) {
     return res.status(400).json({ error: "Datos de venta inválidos." });
   }
 
-  // Get the most recent exchange rate (ordered by timestamp)
-  const getTasaSql = `SELECT id, tasa FROM tasas_de_cambio ORDER BY fecha_hora DESC LIMIT 1`;
-
-  db.get(getTasaSql, [], (err, tasaRow) => {
-    if (err) {
-      console.error("Error getting exchange rate:", err);
-      return res.status(500).json({ error: "Error al obtener la tasa de cambio." });
-    }
-
-    // If no exchange rate exists, create a default one
-    let tasa_id = 1;
-    let tasa = 1.0;
-
-    if (tasaRow) {
-      tasa_id = tasaRow.id;
-      tasa = tasaRow.tasa;
-    }
-
+  try {
+    // --- PASO 1: Obtener tasa de cambio ---
+    const tasaRow = await dbGet(`SELECT id, tasa FROM tasas_de_cambio ORDER BY fecha_hora DESC LIMIT 1`);
+    const tasa_id = tasaRow ? tasaRow.id : 1;
+    const tasa = tasaRow ? tasaRow.tasa : 1.0;
     const total_usd = parseFloat(total);
     const total_ves = total_usd * tasa;
 
-    // --- PASO 1: Verificar stock de todos los productos ---
+    // --- PASO 2: Verificar stock de todos los productos ---
     const productIds = cart.map(item => item.id);
     const placeholders = productIds.map(() => '?').join(',');
-    const stockCheckSql = `SELECT id, nombre, stock FROM productos WHERE id IN (${placeholders})`;
+    const products = await dbAll(`SELECT id, nombre, stock FROM productos WHERE id IN (${placeholders})`, productIds);
 
-    db.all(stockCheckSql, productIds, (stockErr, products) => {
-      if (stockErr) {
-        console.error("Error checking stock:", stockErr);
-        return res.status(500).json({ error: "Error al verificar stock." });
+    // Build stock map
+    const stockMap = {};
+    products.forEach(p => { stockMap[p.id] = p.stock || 0; });
+
+    // Check stock availability
+    const stockErrors = [];
+    cart.forEach(item => {
+      const available = stockMap[item.id] !== undefined ? stockMap[item.id] : 0;
+      if (item.quantity > available) {
+        const productName = products.find(p => p.id === item.id)?.nombre || `ID ${item.id}`;
+        stockErrors.push(`"${productName}": solicitaste ${item.quantity}, disponible ${available}`);
       }
-
-      // Build a map of product stock
-      const stockMap = {};
-      products.forEach(p => { stockMap[p.id] = p.stock || 0; });
-
-      // Check each item
-      const errors = [];
-      cart.forEach(item => {
-        const available = stockMap[item.id] !== undefined ? stockMap[item.id] : 0;
-        if (item.quantity > available) {
-          const productName = products.find(p => p.id === item.id)?.nombre || `ID ${item.id}`;
-          errors.push(`"${productName}": solicitaste ${item.quantity}, disponible ${available}`);
-        }
-      });
-
-      if (errors.length > 0) {
-        return res.status(400).json({
-          error: "STOCK_INSUFFICIENT",
-          message: `Stock insuficiente para los siguientes productos:\n${errors.join('\n')}`,
-          details: errors
-        });
-      }
-
-      // --- PASO 2: Todo bien, proceder con la venta ---
-      // Start transaction
-      db.serialize(() => {
-        db.run("BEGIN TRANSACTION");
-
-        // Insert factura
-        const insertFacturaSql = `INSERT INTO facturas (usuario_id, tasa_id, total_usd, total_ves, estado) VALUES (?, ?, ?, ?, 'Completada')`;
-
-        db.run(insertFacturaSql, [userId, tasa_id, total_usd, total_ves], function (facturaErr) {
-          if (facturaErr) {
-            db.run("ROLLBACK");
-            console.error("Error creating factura:", facturaErr);
-            return res.status(500).json({ error: "Error al crear la factura." });
-          }
-
-          const facturaId = this.lastID;
-
-          // Insert factura_detalles WITH product snapshot
-          const insertDetalleSql = `
-            INSERT INTO factura_detalles (
-              factura_id, producto_id, cantidad, precio_unitario_usd, subtotal_usd,
-              nombre_producto, descripcion_producto, categoria_producto, barcode_producto
-            )
-            SELECT ?, id, ?, ?, ?,
-                   nombre, descripcion, categoria, barcode
-            FROM productos 
-            WHERE id = ?
-          `;
-
-          // Deduct stock SQL
-          const deductStockSql = `UPDATE productos SET stock = stock - ? WHERE id = ? AND stock >= ?`;
-
-          let hasError = false;
-          let processedItems = 0;
-
-          cart.forEach((item) => {
-            const subtotal = item.price * item.quantity;
-
-            // Insert detail
-            db.run(
-              insertDetalleSql,
-              [facturaId, item.quantity, item.price, subtotal, item.id],
-              (detalleErr) => {
-                if (detalleErr) {
-                  hasError = true;
-                  console.error("Error inserting detail:", detalleErr);
-                  processedItems++;
-                  if (processedItems === cart.length) finalizeSale();
-                  return;
-                }
-
-                // Deduct stock
-                db.run(deductStockSql, [item.quantity, item.id, item.quantity], (deductErr) => {
-                  if (deductErr) {
-                    hasError = true;
-                    console.error("Error deducting stock:", deductErr);
-                  } else {
-                    // Register movement with oldStock from the stock check (before deduction)
-                    const oldStock = stockMap[item.id] || 0;
-                    registerStockMovement(item.id, 'venta', item.quantity, userId, 'venta', facturaId, `Venta #${facturaId}`, oldStock);
-                  }
-
-                  processedItems++;
-                  if (processedItems === cart.length) finalizeSale();
-                });
-              }
-            );
-          });
-
-          function finalizeSale() {
-            if (hasError) {
-              db.run("ROLLBACK");
-              return res.status(500).json({ error: "Error al procesar la venta. No se realizaron cambios." });
-            }
-
-            db.run("COMMIT", (commitErr) => {
-              if (commitErr) {
-                db.run("ROLLBACK");
-                return res.status(500).json({ error: "Error al confirmar la venta." });
-              }
-
-              createAuditLog(userId, "Venta Creada", { facturaId: facturaId, total_usd: total_usd });
-              res.status(201).json({
-                message: "Venta registrada exitosamente.",
-                saleId: facturaId,
-                total: total_usd
-              });
-            });
-          }
-        });
-      });
     });
-  });
+
+    if (stockErrors.length > 0) {
+      return res.status(400).json({
+        error: "STOCK_INSUFFICIENT",
+        message: `Stock insuficiente para los siguientes productos:\n${stockErrors.join('\n')}`,
+        details: stockErrors
+      });
+    }
+
+    // --- PASO 3: Todo OK, crear factura ---
+    // Iniciamos transacción manual
+    await dbRun("BEGIN TRANSACTION");
+
+    try {
+      // Insert factura
+      const facturaResult = await dbRun(
+        `INSERT INTO facturas (usuario_id, tasa_id, total_usd, total_ves, estado) VALUES (?, ?, ?, ?, 'Completada')`,
+        [userId, tasa_id, total_usd, total_ves]
+      );
+      const facturaId = facturaResult.lastID;
+
+      // Procesar cada item del carrito
+      for (const item of cart) {
+        const subtotal = item.price * item.quantity;
+
+        // Insert detail with product snapshot
+        const insertDetalleSql = `
+          INSERT INTO factura_detalles (
+            factura_id, producto_id, cantidad, precio_unitario_usd, subtotal_usd,
+            nombre_producto, descripcion_producto, categoria_producto, barcode_producto
+          )
+          SELECT ?, id, ?, ?, ?,
+                 nombre, descripcion, categoria, barcode
+          FROM productos 
+          WHERE id = ?
+        `;
+
+        await dbRun(insertDetalleSql, [facturaId, item.quantity, item.price, subtotal, item.id]);
+
+        // Deduct stock (with safety check: only if stock >= quantity)
+        const deductResult = await dbRun(
+          `UPDATE productos SET stock = stock - ? WHERE id = ? AND stock >= ?`,
+          [item.quantity, item.id, item.quantity]
+        );
+
+        if (deductResult.changes === 0) {
+          throw new Error(`No se pudo descontar stock del producto "${item.name || item.id}". Stock insuficiente.`);
+        }
+
+        // Register stock movement
+        const oldStock = stockMap[item.id] || 0;
+        registerStockMovement(item.id, 'venta', item.quantity, userId, 'venta', facturaId, `Venta #${facturaId}`, oldStock);
+      }
+
+      // Confirmar transacción
+      await dbRun("COMMIT");
+
+      createAuditLog(userId, "Venta Creada", { facturaId, total_usd });
+      res.status(201).json({
+        message: "Venta registrada exitosamente.",
+        saleId: facturaId,
+        total: total_usd
+      });
+
+    } catch (txError) {
+      // Revertir transacción en caso de error
+      await dbRun("ROLLBACK");
+      console.error("Error en transacción de venta:", txError.message);
+      res.status(500).json({ error: `Error al procesar la venta: ${txError.message}` });
+    }
+
+  } catch (error) {
+    console.error("Error al procesar venta:", error.message);
+    if (!res.headersSent) {
+      res.status(500).json({ error: "Error al procesar la venta. No se realizaron cambios." });
+    }
+  }
 });
 
 app.put("/api/sales/:id/void", (req, res) => {

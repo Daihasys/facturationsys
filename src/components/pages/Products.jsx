@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Edit, Trash2, Search, Package } from 'lucide-react';
+import api from '../../utils/apiClient';
 import ProductModal from '../modals/ProductModal';
 import DeleteProductModal from '../modals/DeleteProductModal';
 import SuccessModal from '../modals/SuccessModal';
@@ -38,20 +39,9 @@ const Products = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const { token, hasPermission } = useAuth();
 
-  const getHeaders = () => ({
-    'Content-Type': 'application/json',
-    'x-auth-token': token,
-  });
-
   const fetchProducts = async () => {
     try {
-      const response = await fetch('http://localhost:4000/api/products', {
-        headers: getHeaders(),
-      });
-      if (!response.ok) {
-        throw new Error('No tienes permiso para ver los productos.');
-      }
-      const data = await response.json();
+      const data = await api.get('/api/products');
       setProducts(data);
     } catch (error) {
       console.error("Error al obtener los productos:", error);
@@ -71,17 +61,7 @@ const Products = () => {
 
   const handleAddProduct = async (newProductData) => {
     try {
-      const response = await fetch('http://localhost:4000/api/products', {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify(newProductData),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || 'Error al agregar el producto');
-      }
+      const result = await api.post('/api/products', newProductData);
 
       setIsAddModalOpen(false);
       setSuccessMessage(result.message);
@@ -95,20 +75,11 @@ const Products = () => {
 
   const handleEditProduct = async (updatedProductData) => {
     try {
-      const response = await fetch(`http://localhost:4000/api/products/${selectedProduct.id}`, {
-        method: 'PUT',
-        headers: getHeaders(),
-        body: JSON.stringify(updatedProductData),
-      });
-      const result = await response.json();
-      if (response.ok) {
-        fetchProducts();
-        setIsEditModalOpen(false);
-        setSuccessMessage(result.message);
-        setIsSuccessModalOpen(true);
-      } else {
-        throw new Error(result.error || 'Error al editar el producto');
-      }
+      const result = await api.put(`/api/products/${selectedProduct.id}`, updatedProductData);
+      fetchProducts();
+      setIsEditModalOpen(false);
+      setSuccessMessage(result.message);
+      setIsSuccessModalOpen(true);
     } catch (error) {
       console.error('Error editing product:', error);
       alert(`Error: ${error.message}`);
@@ -117,29 +88,19 @@ const Products = () => {
 
   const handleDeleteProduct = async (productId) => {
     try {
-      const response = await fetch(`http://localhost:4000/api/products/${productId}`, {
-        method: 'DELETE',
-        headers: getHeaders(),
-      });
-      const result = await response.json();
+      const result = await api.del(`/api/products/${productId}`);
+      fetchProducts();
+      setIsDeleteModalOpen(false);
 
-      if (response.ok) {
-        fetchProducts();
-        setIsDeleteModalOpen(false);
-
-        // Mostrar mensaje apropiado según si tenía ventas o no
-        if (result.preservedSales && result.preservedSales > 0) {
-          setSuccessMessage(
-            `Producto eliminado exitosamente.\n${result.preservedSales} venta(s) histórica(s) preservada(s).`
-          );
-        } else {
-          setSuccessMessage(result.message || 'Producto eliminado exitosamente.');
-        }
-
-        setIsSuccessModalOpen(true);
+      if (result.preservedSales && result.preservedSales > 0) {
+        setSuccessMessage(
+          `Producto eliminado exitosamente.\n${result.preservedSales} venta(s) histórica(s) preservada(s).`
+        );
       } else {
-        throw new Error(result.error || 'Error al eliminar el producto');
+        setSuccessMessage(result.message || 'Producto eliminado exitosamente.');
       }
+
+      setIsSuccessModalOpen(true);
     } catch (error) {
       console.error('Error deleting product:', error);
       setIsDeleteModalOpen(false);

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { useAuth } from "../../context/AuthContext";
+import api from "../../utils/apiClient";
 import FlippableCard from "./cards/FlippableCard";
 import DollarDisplay from "./cards/DollarDisplay";
 import DailySalesCard from "./cards/DailySalesCard";
@@ -162,36 +163,27 @@ function Dashboard() {
     const fetchDashboardData = async () => {
       try {
         const [
-          monthlySalesRes,
-          bestSellersRes,
-          salesByUserRes,
-          dailyProfitRes,
-          monthlyTotalRes,
-          lowStockRes
-        ] = await Promise.all([
-          fetch('http://localhost:4000/api/dashboard/monthly-sales'),
-          fetch('http://localhost:4000/api/dashboard/best-sellers'),
-          fetch('http://localhost:4000/api/dashboard/sales-by-user?period=day'),
-          fetch('http://localhost:4000/api/dashboard/daily-profit'),
-          fetch('http://localhost:4000/api/dashboard/monthly-total'),
-          fetch('http://localhost:4000/api/inventory/low-stock?threshold=10')
-        ]);
-
-        const [monthlySales, bestSellers, salesByUser, dailyProfit, monthlyTotal, lowStock] = await Promise.all([
-          monthlySalesRes.json(),
-          bestSellersRes.json(),
-          salesByUserRes.json(),
-          dailyProfitRes.json(),
-          monthlyTotalRes.json(),
-          lowStockRes.json()
-        ]);
-
-        setDashboardData({
           monthlySales,
           bestSellers,
           salesByUser,
           dailyProfit,
           monthlyTotal,
+          lowStock
+        ] = await Promise.all([
+          api.get('/api/dashboard/monthly-sales'),
+          api.get('/api/dashboard/best-sellers'),
+          api.get('/api/dashboard/sales-by-user?period=day'),
+          api.get('/api/dashboard/daily-profit'),
+          api.get('/api/dashboard/monthly-total'),
+          api.get('/api/inventory/low-stock?threshold=10')
+        ]);
+
+        setDashboardData({
+          monthlySales,
+          bestSellers,
+          salesByUser: salesByUser || [],
+          dailyProfit: dailyProfit || { ganancia: 0 },
+          monthlyTotal: monthlyTotal || { total: "0.00" },
           lowStockProducts: Array.isArray(lowStock) ? lowStock : [],
           loading: false
         });

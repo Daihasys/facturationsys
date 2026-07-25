@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import api from "../../utils/apiClient";
 import Modal from "./Modal";
 import { Image as ImageIcon, Barcode } from "lucide-react";
 import {
@@ -43,15 +44,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
     if (isOpen) {
       const fetchCategories = async () => {
         try {
-          const response = await fetch("http://localhost:4000/api/categories", {
-            headers: {
-              "x-auth-token": token, // Include the token in the headers
-            },
-          });
-          if (!response.ok) {
-            throw new Error("Network response was not ok");
-          }
-          const data = await response.json();
+          const data = await api.get("/api/categories");
           setCategories(data);
         } catch (error) {
           console.error("Error al obtener las categorías:", error);
@@ -112,10 +105,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
       return;
     }
     try {
-      const response = await fetch(
-        `http://localhost:4000/api/products/check-barcode/${barcode}`
-      );
-      const data = await response.json();
+      const data = await api.get(`/api/products/check-barcode/${barcode}`);
       if (data.exists) {
         setBarcodeError("Este código de barras ya está en uso.");
       } else {

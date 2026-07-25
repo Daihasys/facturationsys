@@ -1,17 +1,24 @@
 import React, { createContext, useState, useContext, useEffect } from 'react';
+import api, { setAuthToken } from '../utils/apiClient';
 
 const AuthContext = createContext(null);
 
 export const AuthProvider = ({ children }) => {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
-  const [user, setUser] = useState(null); // Add user state
+  const [user, setUser] = useState(null);
   const [userPermissions, setUserPermissions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
     const storedUser = localStorage.getItem('authUser');
     if (storedUser) {
-      setUser(JSON.parse(storedUser));
+      const parsedUser = JSON.parse(storedUser);
+      // Asegurar que `id` exista incluso si el usuario se guardó antes del normalize
+      if (!parsedUser.id && parsedUser.userId) {
+        parsedUser.id = parsedUser.userId;
+        localStorage.setItem('authUser', JSON.stringify(parsedUser));
+      }
+      setUser(parsedUser);
       setIsAuthenticated(true);
       const storedPermissions = localStorage.getItem('userPermissions');
       if (storedPermissions) {
@@ -24,17 +31,13 @@ export const AuthProvider = ({ children }) => {
   const refreshPermissions = async () => {
     if (!user || !user.id) return;
     try {
-      const response = await fetch(`http://localhost:4000/api/users/${user.id}/permissions`);
-      if (response.ok) {
-        const permissions = await response.json();
-        setUserPermissions(permissions);
-        localStorage.setItem('userPermissions', JSON.stringify(permissions));
+      const permissions = await api.get(`/api/users/${user.id}/permissions`);
+      setUserPermissions(permissions);
+      localStorage.setItem('userPermissions', JSON.stringify(permissions));
 
-        // Update user object with new permissions if it stores them too
-        const updatedUser = { ...user, permissions };
-        setUser(updatedUser);
-        localStorage.setItem('authUser', JSON.stringify(updatedUser));
-      }
+      const updatedUser = { ...user, permissions };
+      setUser(updatedUser);
+      localStorage.setItem('authUser', JSON.stringify(updatedUser));
     } catch (error) {
       console.error('Error refreshing permissions:', error);
     }
@@ -47,8 +50,16 @@ export const AuthProvider = ({ children }) => {
   }, [isAuthenticated]);
 
   const login = (userData) => {
-    localStorage.setItem('authUser', JSON.stringify(userData));
-    setUser(userData); // Set user data
+    // Normalize: el servidor devuelve "userId", pero usamos "id" internamente
+    const normalizedUser = {
+      ...userData,
+      id: userData.userId,  // <-- soluciona el mismatch userId → id
+    };
+    localStorage.setItem('authUser', JSON.stringify(normalizedUser));
+    if (userData.token) {
+      setAuthToken(userData.token);
+    }
+    setUser(normalizedUser);
     setIsAuthenticated(true);
     if (userData.permissions && Array.isArray(userData.permissions)) {
       setUserPermissions(userData.permissions);
@@ -62,17 +73,12 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     try {
       if (user && user.id) {
-        await fetch('http://localhost:4000/api/auth/logout', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({ userId: user.id, username: user.username }),
-        });
+        await api.post('/api/auth/logout', { userId: user.id, username: user.username });
       }
     } catch (error) {
       console.error('Error logging out:', error);
     } finally {
+      setAuthToken(null);
       localStorage.removeItem('authUser');
       localStorage.removeItem('userPermissions');
       setUser(null);

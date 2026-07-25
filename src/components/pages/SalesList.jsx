@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Eye, Printer, XCircle, Search } from 'lucide-react';
 import api from '../../utils/apiClient';
+import { useDebounce } from '../../hooks/useDebounce';
 import SaleDetailsModal from '../modals/SaleDetailsModal';
 import SuccessModal from '../modals/SuccessModal';
 import ErrorModal from '../modals/ErrorModal';
@@ -96,9 +97,14 @@ function SalesList() {
     }
   };
 
-  const filteredSales = sales.filter(sale =>
-    sale.usuario_nombre.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    sale.id.toString().includes(searchTerm.toLowerCase())
+  const debouncedSearch = useDebounce(searchTerm, 300);
+
+  const filteredSales = useMemo(() =>
+    sales.filter(sale =>
+      sale.usuario_nombre.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+      sale.id.toString().includes(debouncedSearch.toLowerCase())
+    ),
+    [sales, debouncedSearch]
   );
 
   const getStatusChip = (status) => {

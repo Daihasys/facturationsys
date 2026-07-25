@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Edit, Trash2, Search, Package } from 'lucide-react';
 import api from '../../utils/apiClient';
+import { useDebounce } from '../../hooks/useDebounce';
 import ProductModal from '../modals/ProductModal';
 import DeleteProductModal from '../modals/DeleteProductModal';
 import SuccessModal from '../modals/SuccessModal';
@@ -54,9 +55,14 @@ const Products = () => {
     }
   }, [token]);
 
-  const filteredProducts = products.filter(product =>
-    (product.name && product.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (product.description && product.description.toLowerCase().includes(searchTerm.toLowerCase()))
+  const debouncedSearch = useDebounce(searchTerm, 300);
+
+  const filteredProducts = useMemo(() =>
+    products.filter(product =>
+      (product.name && product.name.toLowerCase().includes(debouncedSearch.toLowerCase())) ||
+      (product.description && product.description.toLowerCase().includes(debouncedSearch.toLowerCase()))
+    ),
+    [products, debouncedSearch]
   );
 
   const handleAddProduct = async (newProductData) => {

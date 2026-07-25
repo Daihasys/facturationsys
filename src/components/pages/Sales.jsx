@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Search, Trash2, ShoppingCart, Plus, Minus, Package } from 'lucide-react';
 import api from '../../utils/apiClient';
+import { useDebounce } from '../../hooks/useDebounce';
 import SaleSuccessModal from '../modals/SaleSuccessModal';
 import ErrorModal from '../modals/ErrorModal';
 import { printThermalTicket } from '../../utils/printThermalTicket';
@@ -11,6 +12,7 @@ function Sales() {
   const { user } = useAuth();
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
+  const [exchangeRate, setExchangeRate] = useState(null);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [scannedBarcode, setScannedBarcode] = useState('');
@@ -30,8 +32,33 @@ function Sales() {
     }
   };
 
+  // Fetch exchange rate from external API
+  const fetchExchangeRate = async () => {
+    try {
+      const response = await fetch('https://ve.dolarapi.com/v1/dolares/oficial');
+      if (response.ok) {
+        const data = await response.json();
+        if (data && data.promedio) {
+          setExchangeRate(data.promedio);
+          return;
+        }
+      }
+      // Fallback
+      const fallbackRes = await fetch('https://api.dolarvzla.com/public/exchange-rate');
+      if (fallbackRes.ok) {
+        const fallbackData = await fallbackRes.json();
+        if (fallbackData?.current?.usd) {
+          setExchangeRate(fallbackData.current.usd);
+        }
+      }
+    } catch (error) {
+      console.error('Error fetching exchange rate:', error);
+    }
+  };
+
   useEffect(() => {
     fetchProducts();
+    fetchExchangeRate();
     if (barcodeInputRef.current) {
       barcodeInputRef.current.focus();
     }
@@ -164,9 +191,14 @@ function Sales() {
     }
   };
 
-  const filteredProducts = products.filter(product =>
-    product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (product.barcode && product.barcode.toLowerCase().includes(searchTerm.toLowerCase()))
+  const debouncedSearch = useDebounce(searchTerm, 300);
+
+  const filteredProducts = useMemo(() =>
+    products.filter(product =>
+      product.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+      (product.barcode && product.barcode.toLowerCase().includes(debouncedSearch.toLowerCase()))
+    ),
+    [products, debouncedSearch]
   );
 
   const subtotal = cart.reduce((acc, item) => acc + item.price * item.quantity, 0);
@@ -298,19 +330,25 @@ function Sales() {
             )}
           </div>
           <div className="mt-auto">
-            {/* Subtotal e IVA comentados - se mantienen en cálculos para uso futuro */}
-            {/* <div className="flex justify-between text-sm mb-2">
-              <span className="text-gray-600">Subtotal</span>
-              <span>${subtotal.toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between text-sm mb-2">
-              <span className="text-gray-600">IVA (16%)</span>
-              <span>${tax.toFixed(2)}</span>
-            </div>
-            <div className="border-t my-4"></div> */}
-            <div className="flex justify-between font-bold text-lg">
-              <span>Total</span>
-              <span>${total.toFixed(2)}</span>
+            <div className="space-y-1">
+              <div className="flex justify-between font-bold text-lg">
+                <span>Total <span className="text-xs font-normal text-gray-500">USD</span></span>
+                <span>${total.toFixed(2)}</span>
+              </div>
+              {exchangeRate && (
+                <div className="flex justify-between text-sm text-gray-600">
+                  <span>Total <span className="text-xs">Bs.</span></span>
+                  <span className="font-semibold text-gray-800">
+                    Bs. {(total * exchangeRate).toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {!exchangeRate && (
+                <div className="flex justify-between text-xs text-gray-400">
+                  <span>Total en Bs.</span>
+                  <span>Cargando tasa...</span>
+                </div>
+              )}
             </div>
             <button onClick={handleProcessSale} className="w-full bg-havelock-blue-400 text-white py-3 rounded-full mt-6 hover:bg-havelock-blue-500 transition-colors text-lg font-semibold">
               Procesar Venta

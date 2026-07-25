@@ -243,6 +243,18 @@ function initializeDatabase() {
       )
     `);
 
+    // ============ ÍNDICES PARA RENDIMIENTO ============
+    // Índice para búsqueda rápida por código de barras
+    db.run(`CREATE INDEX IF NOT EXISTS idx_productos_barcode ON productos(barcode)`);
+    // Índice para filtros por fecha en facturas
+    db.run(`CREATE INDEX IF NOT EXISTS idx_facturas_fecha ON facturas(fecha_factura)`);
+    // Índice para JOINs de factura_detalles con productos
+    db.run(`CREATE INDEX IF NOT EXISTS idx_factura_detalles_producto ON factura_detalles(producto_id)`);
+    // Índice para búsqueda de facturas por usuario
+    db.run(`CREATE INDEX IF NOT EXISTS idx_facturas_usuario ON facturas(usuario_id)`);
+    // Índice para estado de facturas (filtro por Completada/Anulada)
+    db.run(`CREATE INDEX IF NOT EXISTS idx_facturas_estado ON facturas(estado)`);
+
     // Insert default exchange rate removed - system now relies on API data
 
     // Insert default backup config if not exists
@@ -900,6 +912,22 @@ app.get("/api/sales/:id", (req, res) => {
   });
 });
 
+// Get sale metadata only (total, status, user, etc.) — evita fetch completo
+app.get("/api/sales/:id/metadata", (req, res) => {
+  const { id } = req.params;
+  const sql = `SELECT f.id, f.total_usd, f.estado, f.fecha_factura, f.ticket_impreso, u.nombre_completo as usuario_nombre
+    FROM facturas f JOIN usuarios u ON f.usuario_id = u.id WHERE f.id = ?`;
+  db.get(sql, [id], (err, row) => {
+    if (err) {
+      return res.status(500).json({ error: "Error al obtener metadata de la venta." });
+    }
+    if (!row) {
+      return res.status(404).json({ error: "Venta no encontrada." });
+    }
+    res.json(row);
+  });
+});
+
 // Create new sale — refactored with async/await
 app.post("/api/sales", async (req, res) => {
   const { userId, cart, total } = req.body;
@@ -1467,7 +1495,9 @@ app.get("/api/reports/sales/chart/:timeframe", (req, res) => {
 
 // Get all products for reports
 app.get("/api/reports/products", (req, res) => {
-  const sql = `
+  const { startDate, endDate, limit } = req.query;
+
+  let sql = `
     SELECT 
       p.id,
       p.nombre as name,
@@ -1481,11 +1511,25 @@ app.get("/api/reports/products", (req, res) => {
     FROM productos p
     LEFT JOIN factura_detalles fd ON p.id = fd.producto_id
     LEFT JOIN facturas f ON fd.factura_id = f.id AND f.estado = 'Completada'
-    GROUP BY p.id
-    ORDER BY p.id ASC
   `;
 
-  db.all(sql, [], (err, rows) => {
+  const params = [];
+
+  // Filtro por fecha opcional
+  if (startDate && endDate) {
+    sql += ` AND DATE(f.fecha_factura) BETWEEN ? AND ?`;
+    params.push(startDate, endDate);
+  }
+
+  sql += ` GROUP BY p.id ORDER BY p.id ASC`;
+
+  // Límite opcional
+  if (limit) {
+    sql += ` LIMIT ?`;
+    params.push(parseInt(limit));
+  }
+
+  db.all(sql, params, (err, rows) => {
     if (err) {
       return res.status(500).json({ error: "Error al obtener productos." });
     }
@@ -1892,8 +1936,8 @@ app.get("/api/users/:userId/permissions", (req, res) => {
   const { userId } = req.params;
 
   const sql = `
-    SELECT p.nombre 
-    FROM permisos p
+    SELECT p.name
+    FROM permissions p
     JOIN rol_permisos rp ON p.id = rp.permission_id
     JOIN usuarios u ON rp.rol_id = u.rol_id
     WHERE u.id = ?
@@ -1904,7 +1948,7 @@ app.get("/api/users/:userId/permissions", (req, res) => {
       console.error("Error fetching user permissions:", err);
       return res.status(500).json({ error: "Error al obtener permisos." });
     }
-    const permissions = rows.map(row => row.nombre);
+    const permissions = rows.map(row => row.name);
     res.json(permissions);
   });
 });

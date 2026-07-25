@@ -1,6 +1,7 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Edit, Trash2, Search, Tag } from 'lucide-react';
 import api from '../../utils/apiClient';
+import { useDebounce } from '../../hooks/useDebounce';
 import SuccessModal from '../modals/SuccessModal';
 import ErrorModal from '../modals/ErrorModal';
 import Modal from '../modals/Modal';
@@ -46,9 +47,14 @@ const Offers = () => {
         }
     }, [token]);
 
-    const filteredOffers = Array.isArray(offers) ? offers.filter(offer =>
-        (offer.producto_nombre && offer.producto_nombre.toLowerCase().includes(searchTerm.toLowerCase()))
-    ) : [];
+    const debouncedSearch = useDebounce(searchTerm, 300);
+
+    const filteredOffers = useMemo(() =>
+        Array.isArray(offers) ? offers.filter(offer =>
+            (offer.producto_nombre && offer.producto_nombre.toLowerCase().includes(debouncedSearch.toLowerCase()))
+        ) : [],
+        [offers, debouncedSearch]
+    );
 
     const handleAddOffer = async (data) => {
         try {

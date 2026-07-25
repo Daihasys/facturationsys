@@ -19,12 +19,11 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
     setLoading(true);
     setError(null);
     try {
-      // Fetch sale details with products
-      const detailsData = await api.get(`/api/sales/${saleId}`);
-
-      // Fetch sale metadata (total, status, etc.)
-      const salesData = await api.get('/api/sales');
-      const saleInfo = salesData.find(sale => sale.id === saleId);
+      // Fetch details + metadata en paralelo (ya no trae TODAS las ventas)
+      const [detailsData, saleInfo] = await Promise.all([
+        api.get(`/api/sales/${saleId}`),
+        api.get(`/api/sales/${saleId}/metadata`).catch(() => ({})),
+      ]);
 
       setSaleDetails({
         products: detailsData,

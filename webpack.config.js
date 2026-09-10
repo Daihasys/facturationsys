@@ -1,8 +1,12 @@
 const path = require('path');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 
-module.exports = {
-  mode: 'development',
+// El modo llega por `--mode` desde los scripts de npm. `npm run dist` usa
+// production: antes el instalador se armaba con un bundle de desarrollo, sin
+// minificar y con las advertencias de React activas.
+module.exports = (env, argv) => ({
+  mode: argv && argv.mode ? argv.mode : 'development',
+  devtool: argv && argv.mode === 'production' ? false : 'source-map',
   entry: './src/index.js',
   output: {
     path: path.resolve(__dirname, 'dist'),
@@ -36,4 +40,4 @@ module.exports = {
   resolve: {
     extensions: ['.js', '.jsx'],
   },
-};
+});

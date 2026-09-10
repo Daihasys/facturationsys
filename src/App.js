@@ -19,7 +19,7 @@ import ErrorBoundary from "./components/ErrorBoundary";
 import { useAuth } from "./context/AuthContext";
 import "./index.css";
 
-// Simple ProtectedRoute for authentication check only
+// Comprueba que haya sesión iniciada.
 const ProtectedRoute = ({ children }) => {
   const { isAuthenticated, isLoading } = useAuth();
 
@@ -28,6 +28,32 @@ const ProtectedRoute = ({ children }) => {
   }
 
   return isAuthenticated ? children : <Navigate to="/login" />;
+};
+
+/**
+ * Comprueba además el permiso de la pantalla.
+ *
+ * Antes las rutas solo miraban `isAuthenticated`, así que un vendedor podía
+ * escribir #/users o #/roles a mano y entrar. El backend ya rechaza esas
+ * llamadas, pero sin esta comprobación vería una pantalla rota en lugar de un
+ * aviso claro.
+ */
+const PermissionRoute = ({ required, children }) => {
+  const { hasPermission } = useAuth();
+  const permisos = Array.isArray(required) ? required : [required];
+
+  if (!permisos.some((permiso) => hasPermission(permiso))) {
+    return (
+      <div className="p-10">
+        <div className="max-w-lg mx-auto bg-white rounded-xl shadow-lg p-8 text-center">
+          <h2 className="text-2xl font-bold text-gray-800 mb-2">Acceso restringido</h2>
+          <p className="text-gray-600">No tienes permiso para ver esta sección.</p>
+        </div>
+      </div>
+    );
+  }
+
+  return children;
 };
 
 const App = () => {
@@ -56,17 +82,18 @@ const App = () => {
             }
           >
             <Route index element={<Dashboard />} />
-            <Route path="products" element={<Products />} />
-            <Route path="categories" element={<Categories />} />
-            <Route path="sales" element={<Sales />} />
-            <Route path="sales/list" element={<SalesList />} />
-            <Route path="reports" element={<Reports />} />
-            <Route path="backups" element={<Backup />} />
-            <Route path="users" element={<Users />} />
-            <Route path="roles" element={<Roles />} />
+            <Route path="products" element={<PermissionRoute required="products:read"><Products /></PermissionRoute>} />
+            <Route path="categories" element={<PermissionRoute required="categories:read"><Categories /></PermissionRoute>} />
+            <Route path="sales" element={<PermissionRoute required="sales:create"><Sales /></PermissionRoute>} />
+            <Route path="sales/list" element={<PermissionRoute required="sales:read"><SalesList /></PermissionRoute>} />
+            <Route path="reports" element={<PermissionRoute required="reports:read"><Reports /></PermissionRoute>} />
+            <Route path="backups" element={<PermissionRoute required="backups:read"><Backup /></PermissionRoute>} />
+            <Route path="users" element={<PermissionRoute required="users:read"><Users /></PermissionRoute>} />
+            <Route path="roles" element={<PermissionRoute required="roles:read"><Roles /></PermissionRoute>} />
+            {/* Ajustes es la cuenta propia: cualquiera con sesión puede entrar. */}
             <Route path="settings" element={<Settings />} />
-            <Route path="error-reports" element={<ErrorReports />} />
-            <Route path="offers" element={<Offers />} />
+            <Route path="error-reports" element={<PermissionRoute required="errors:view"><ErrorReports /></PermissionRoute>} />
+            <Route path="offers" element={<PermissionRoute required="offers:read"><Offers /></PermissionRoute>} />
             <Route path="*" element={<Navigate to="/" />} />
           </Route>
         </Routes>

@@ -20,7 +20,7 @@ const PasswordRecovery = () => {
     setIsLoading(true);
 
     try {
-      const response = await fetch(`http://localhost:4000/api/users/${username}/security-questions`);
+      const response = await fetch(`http://localhost:4000/api/password-recovery/${encodeURIComponent(username)}/security-questions`);
       const data = await response.json();
       if (response.ok) {
         if (data.length > 0) {

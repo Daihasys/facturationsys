@@ -14,12 +14,13 @@ const Login = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [errors, setErrors] = useState({});
-  const { login } = useAuth();
+  const { login, sessionMessage, clearSessionMessage } = useAuth();
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
     setErrors({});
+    if (clearSessionMessage) clearSessionMessage();
 
     // Validaciones del formulario
     const validations = [
@@ -49,7 +50,9 @@ const Login = () => {
       if (response.ok) {
         login(data); // Call login from context
       } else {
-        setError(data.error || `Error ${response.status}`);
+        // El backend devuelve `message` legible y `error` como código
+        // (DEMASIADOS_INTENTOS, SIN_PERMISO...). Se muestra el legible.
+        setError(data.message || data.error || `Error ${response.status}`);
       }
     } catch (err) {
       setError("No se pudo conectar con el servidor.");
@@ -67,6 +70,11 @@ const Login = () => {
           Bienvenido
         </h2>
         <form className="space-y-6" onSubmit={handleSubmit}>
+          {!error && sessionMessage && (
+            <p className="text-amber-800 text-center bg-amber-50 border border-amber-200 p-2 rounded-md">
+              {sessionMessage}
+            </p>
+          )}
           {error && (
             <p className="text-red-700 text-center bg-red-100 border border-red-300 p-2 rounded-md">
               {error}

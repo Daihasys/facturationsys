@@ -9,6 +9,25 @@ const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 const TELEGRAM_CHAT_ID = process.env.TELEGRAM_CHAT_ID;
 
 /**
+ * Escapa los caracteres que Telegram interpreta como HTML.
+ *
+ * Los mensajes se envían con parse_mode 'HTML' e interpolan texto escrito por el
+ * usuario (descripción del reporte, mensaje de error, traza). Sin escapar, un
+ * '<' cualquiera hacía que Telegram rechazara el mensaje con error 400 y la
+ * notificación se perdía en silencio.
+ *
+ * @param {*} valor - Cualquier valor; se convierte a texto.
+ * @returns {string}
+ */
+function escaparHtml(valor) {
+    if (valor === null || valor === undefined) return '';
+    return String(valor)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;');
+}
+
+/**
  * Send a message to Telegram
  * @param {string} message - Message to send (supports HTML formatting)
  * @returns {Promise<boolean>} - Whether the message was sent successfully
@@ -53,17 +72,17 @@ async function notifyManualErrorReport({ reportId, modulo, username, accion, des
     const message = `📝 <b>Reporte Manual de Error</b>
 
 <b>Catire Vrs</b>
-📦 <b>Módulo:</b> ${modulo}
-👤 <b>Usuario:</b> ${username}
-📅 <b>Fecha:</b> ${now}
+📦 <b>Módulo:</b> ${escaparHtml(modulo)}
+👤 <b>Usuario:</b> ${escaparHtml(username)}
+📅 <b>Fecha:</b> ${escaparHtml(now)}
 
 <b>Acción:</b>
-${accion}
+${escaparHtml(accion)}
 
 <b>Descripción:</b>
-${descripcion}
+${escaparHtml(descripcion)}
 
-<i>ID del reporte: #${reportId}</i>`;
+<i>ID del reporte: #${escaparHtml(reportId)}</i>`;
 
     return sendTelegramNotification(message);
 }
@@ -82,18 +101,18 @@ async function notifyAutomaticError({ reportId, source, errorMessage, stackTrace
     const message = `🚨 <b>Error Automático Detectado</b>
 
 <b>Catire Vrs</b>
-⚠️ <b>Origen:</b> ${source}
-👤 <b>Usuario:</b> ${username || 'No identificado'}
-📅 <b>Fecha:</b> ${now}
-${url ? `🔗 <b>URL:</b> ${url}` : ''}
+⚠️ <b>Origen:</b> ${escaparHtml(source)}
+👤 <b>Usuario:</b> ${escaparHtml(username || 'No identificado')}
+📅 <b>Fecha:</b> ${escaparHtml(now)}
+${url ? `🔗 <b>URL:</b> ${escaparHtml(url)}` : ''}
 
 <b>Error:</b>
-<code>${errorMessage}</code>
+<code>${escaparHtml(errorMessage)}</code>
 
 <b>Stack Trace:</b>
-<pre>${truncatedStack}</pre>
+<pre>${escaparHtml(truncatedStack)}</pre>
 
-<i>ID del reporte: #${reportId}</i>`;
+<i>ID del reporte: #${escaparHtml(reportId)}</i>`;
 
     return sendTelegramNotification(message);
 }
@@ -101,5 +120,6 @@ ${url ? `🔗 <b>URL:</b> ${url}` : ''}
 module.exports = {
     sendTelegramNotification,
     notifyManualErrorReport,
-    notifyAutomaticError
+    notifyAutomaticError,
+    escaparHtml
 };

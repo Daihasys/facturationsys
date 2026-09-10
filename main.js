@@ -1,40 +1,125 @@
-const { app, BrowserWindow, ipcMain, session } = require("electron/main");
+const { app, BrowserWindow, dialog, session } = require("electron/main");
 const path = require("node:path");
 const { fork } = require("child_process");
 
-let serverProcess;
+// En desarrollo se arranca con `npm run dev` / `electron .`; el paquete
+// instalado corre empaquetado. Solo en desarrollo se abren las DevTools.
+const esDesarrollo = !app.isPackaged;
+
+let serverProcess = null;
+let ventanaPrincipal = null;
+let cerrandoApp = false;
+let reiniciosServidor = 0;
+const MAX_REINICIOS_SERVIDOR = 3;
+
+// Una sola instancia: el backend escucha en un puerto fijo, así que una segunda
+// instancia dejaba su servidor muerto por EADDRINUSE y la ventana inservible.
+const tieneBloqueoDeInstancia = app.requestSingleInstanceLock();
+
+if (!tieneBloqueoDeInstancia) {
+  app.quit();
+} else {
+  app.on("second-instance", () => {
+    // El usuario intentó abrir la aplicación otra vez: se trae al frente la que
+    // ya está corriendo en lugar de arrancar una nueva.
+    if (ventanaPrincipal) {
+      if (ventanaPrincipal.isMinimized()) ventanaPrincipal.restore();
+      ventanaPrincipal.focus();
+    }
+  });
+
+  app.whenReady().then(iniciarAplicacion);
+}
 
 function createWindow() {
-  const win = new BrowserWindow({
+  ventanaPrincipal = new BrowserWindow({
     width: 1400,
     height: 800,
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
     },
   });
 
-  win.loadFile("index.html");
-  win.webContents.openDevTools();
+  ventanaPrincipal.loadFile("index.html");
+
+  if (esDesarrollo) {
+    ventanaPrincipal.webContents.openDevTools();
+  }
+
+  ventanaPrincipal.on("closed", () => {
+    ventanaPrincipal = null;
+  });
 }
 
-app.whenReady().then(async () => { // Made async to await clearStorageData
-  // Limpiar localStorage al iniciar la aplicación
+function iniciarServidor() {
+  serverProcess = fork(path.join(__dirname, "server.js"));
+
+  serverProcess.on("message", (mensaje) => {
+    if (!mensaje || typeof mensaje !== "object") return;
+
+    if (mensaje.tipo === "listo") {
+      console.log(`[Main] Backend listo en el puerto ${mensaje.port}.`);
+      reiniciosServidor = 0; // arrancó bien: se reinicia el contador
+    }
+
+    if (mensaje.tipo === "puerto-ocupado") {
+      dialog.showErrorBox(
+        "La aplicación ya está abierta",
+        `El puerto ${mensaje.port} está ocupado. Cierra la otra ventana de Catire VRS e inténtalo de nuevo.`
+      );
+      cerrandoApp = true;
+      app.quit();
+    }
+
+    if (mensaje.tipo === "error-arranque") {
+      dialog.showErrorBox(
+        "No se pudo iniciar el sistema",
+        `El servidor interno no arrancó:\n\n${mensaje.mensaje}`
+      );
+      cerrandoApp = true;
+      app.quit();
+    }
+  });
+
+  serverProcess.on("exit", (code) => {
+    console.log(`[Main] El proceso del servidor terminó con código ${code}`);
+    serverProcess = null;
+
+    if (cerrandoApp || code === 0) return;
+
+    // El backend murió inesperadamente. Antes solo se registraba en consola y la
+    // ventana quedaba abierta con todas las acciones fallando.
+    if (reiniciosServidor < MAX_REINICIOS_SERVIDOR) {
+      reiniciosServidor++;
+      console.warn(`[Main] Reiniciando el servidor (intento ${reiniciosServidor}/${MAX_REINICIOS_SERVIDOR})...`);
+      setTimeout(iniciarServidor, 1000);
+    } else {
+      dialog.showErrorBox(
+        "El sistema dejó de responder",
+        "El servidor interno se detuvo varias veces seguidas. Cierra la aplicación y vuelve a abrirla. " +
+        "Si el problema continúa, contacta al soporte técnico."
+      );
+      cerrandoApp = true;
+      app.quit();
+    }
+  });
+}
+
+async function iniciarAplicacion() {
+  // Limpiar localStorage al iniciar: cada arranque exige iniciar sesión de nuevo.
   console.log("Limpiando localStorage al iniciar...");
   try {
     await session.defaultSession.clearStorageData();
-    console.log('localStorage limpiado al iniciar.');
+    console.log("localStorage limpiado al iniciar.");
   } catch (error) {
-    console.error('Error al limpiar localStorage al iniciar:', error);
+    console.error("Error al limpiar localStorage al iniciar:", error);
   }
 
-  // Iniciar el servidor backend
   console.log("Iniciando servidor backend...");
-  serverProcess = fork(path.join(__dirname, "server.js"));
-
-  serverProcess.on("exit", (code) => {
-    console.log(`Server process exited with code ${code}`);
-  });
+  iniciarServidor();
 
   createWindow();
 
@@ -43,13 +128,14 @@ app.whenReady().then(async () => { // Made async to await clearStorageData
       createWindow();
     }
   });
-});
+}
 
 app.on("will-quit", () => {
-  // Terminar el proceso del servidor antes de salir
+  cerrandoApp = true;
   console.log("Terminando servidor backend...");
   if (serverProcess) {
-    serverProcess.kill();
+    // SIGTERM para que el servidor cierre la base de datos ordenadamente.
+    serverProcess.kill("SIGTERM");
   }
 });
 

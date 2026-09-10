@@ -1,0 +1,17 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "*",
+        "files": [
+          "src/components/pages/Backup.jsx"
+        ],
+        "createdAt": "2026-09-10T22:52:49.194Z",
+        "reason": "Claude: falso positivo geometrico. Cabecera de tabla con border-b-2 (borde inferior) y rounded-tl-lg/tr-lg (esquinas superiores) - no se tocan, no hay choque. Patron del sistema de diseno, presente en 9 paginas; lineas preexistentes que no edite."
+      }
+    ]
+  }
+}

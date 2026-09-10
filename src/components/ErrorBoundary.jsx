@@ -52,7 +52,11 @@ class ErrorBoundary extends Component {
     };
 
     handleGoHome = () => {
-        window.location.href = '/';
+        // La aplicación se carga con file:// y usa HashRouter, así que navegar a
+        // '/' apuntaba a la raíz del disco y dejaba la ventana en blanco. Basta
+        // con cambiar el hash y limpiar el estado de error.
+        window.location.hash = '#/';
+        this.setState({ hasError: false, error: null, errorInfo: null });
     };
 
     render() {

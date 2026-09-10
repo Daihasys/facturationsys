@@ -68,6 +68,10 @@ const Backup = () => {
       setIsRestoreModalOpen(false);
       setSuccessMessage(result.message);
       setIsSuccessModalOpen(true);
+
+      // La base cambió por completo bajo los pies de la interfaz. Sin recargar,
+      // se seguían mostrando los datos de la base anterior.
+      setTimeout(() => window.location.reload(), 1500);
     } catch (err) {
       alert(`Error: ${err.message}`);
     }

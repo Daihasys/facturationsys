@@ -18,18 +18,31 @@ const fs = require("fs");
 const bcrypt = require("bcrypt");
 const saltRounds = 10;
 const { notifyManualErrorReport, notifyAutomaticError } = require('./utils/telegram');
-const { uploadBackup, getDropboxStatus, listDropboxBackups } = require('./utils/dropbox');
+const { uploadBackup } = require('./utils/dropbox');
+const { runMigrations } = require('./database/migrations');
+const auth = require('./utils/auth');
+
+// requireAuth recibe un getter de la conexión, no la conexión: al restaurar un
+// backup se cierra y se vuelve a abrir, y los middlewares ya están registrados.
+const requireAuth = auth.crearRequireAuth(() => db);
+const requirePermission = auth.requirePermission;
+const requireSelfOrPermission = auth.requireSelfOrPermission;
 
 
 const app = express();
 const port = 4000;
 
 // Middleware
-app.use(cors());
+// La aplicación se sirve desde file:// dentro de Electron y habla con este
+// servidor en localhost. No hay ningún origen web legítimo, así que CORS queda
+// deshabilitado: con `cors()` abierto, cualquier página que el usuario tuviera
+// abierta en su navegador podía leer y escribir en la base del negocio.
+app.use(cors({ origin: false }));
 app.use(express.json({ limit: '10mb' }));
 
 // --- Database Connection ---
 let db; // Use let to allow reopening
+let limpiezaSesiones = null; // temporizador de poda de sesiones caducadas
 
 // In packaged mode, database is inside app.asar which is read-only
 // We copy it to a 'data' folder in the installation directory (same folder as the .exe)
@@ -85,18 +98,51 @@ if (isPackaged) {
   dbPath = path.resolve(__dirname, "database/facturacion.db");
 }
 
-function connectToDatabase() {
+function connectToDatabase(onReady) {
+  const done = typeof onReady === 'function' ? onReady : () => {};
+
   db = new sqlite3.Database(dbPath, (err) => {
     if (err) {
       console.error("Error connecting to the database:", err.message);
-    } else {
-      console.log("Connected to the SQLite database.");
-      db.configure("busyTimeout", 5000);
+      return done(err);
     }
+
+    console.log("Connected to the SQLite database.");
+    db.configure("busyTimeout", 5000);
+
+    // Crea las tablas que puedan faltar antes de migrar, para que una base
+    // recién creada pase por el mismo camino que una ya existente.
+    initializeDatabase();
+
+    // Las migraciones dejan el esquema al día y reparan las referencias rotas
+    // que quedaron de cuando las claves foráneas estaban desactivadas.
+    runMigrations(db, backupDir, (migErr) => {
+      if (migErr) {
+        console.error("[Migraciones] Error:", migErr.message);
+        console.error("[Migraciones] El servidor sigue con el esquema anterior. Revisar antes de operar.");
+        return done(migErr);
+      }
+
+      // SQLite ignora las claves foráneas salvo que se activen en cada conexión.
+      // Sin esto, todos los ON DELETE CASCADE del esquema son decorativos.
+      db.run("PRAGMA foreign_keys = ON", (pragmaErr) => {
+        if (pragmaErr) {
+          console.error("Error activando claves foráneas:", pragmaErr.message);
+          return done(pragmaErr);
+        }
+        console.log("Claves foráneas activadas.");
+
+        // Poda de sesiones caducadas e intentos de acceso antiguos.
+        auth.limpiarSesionesExpiradas(db);
+        if (limpiezaSesiones) clearInterval(limpiezaSesiones);
+        limpiezaSesiones = setInterval(() => auth.limpiarSesionesExpiradas(db), 60 * 60 * 1000);
+        limpiezaSesiones.unref();
+
+        done(null);
+      });
+    });
   });
 }
-
-connectToDatabase();
 
 // Helper function for audit logging
 function createAuditLog(userId, action, details) {
@@ -142,11 +188,11 @@ function initializeDatabase() {
     db.run(`
       CREATE TABLE IF NOT EXISTS bitacora_acciones (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
-        usuario_id INTEGER NOT NULL,
-        accion TEXT NOT NULL,
+        usuario_id INTEGER,
+        accion VARCHAR(255) NOT NULL,
         detalles TEXT,
-        fecha TEXT NOT NULL,
-        FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+        fecha DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
       )
     `);
 
@@ -181,8 +227,6 @@ function initializeDatabase() {
   });
 }
 
-initializeDatabase();
-
 // --- Backup Logic ---
 // Use 'data/backups' folder in installation directory for packaged mode
 let backupDir;
@@ -194,6 +238,10 @@ if (isPackaged) {
 if (!fs.existsSync(backupDir)) {
   fs.mkdirSync(backupDir, { recursive: true });
 }
+
+// Se conecta después de resolver backupDir: las migraciones dejan ahí el
+// respaldo previo antes de tocar el esquema.
+connectToDatabase();
 
 // Variables for automatic backups
 let backupInterval = null;
@@ -223,7 +271,7 @@ function createBackup(userId, type = "auto", callback) {
       if (updateErr) console.error('[Backup] Error updating last_backup:', updateErr.message);
     });
 
-    createAuditLog(userId || 1, `Backup Creado (${type})`, { filename: backupFileName, type: type });
+    createAuditLog(userId || null, `Backup Creado (${type})`, { filename: backupFileName, type: type });
 
     // Cleanup old backups after creating new one
     cleanupOldBackups();
@@ -232,7 +280,7 @@ function createBackup(userId, type = "auto", callback) {
     uploadBackup(backupFilePath).then(result => {
       if (result.success) {
         console.log(`[Backup] Cloud upload successful: ${result.path}`);
-        createAuditLog(userId || 1, `Backup Subido a Dropbox`, { filename: backupFileName, cloudPath: result.path });
+        createAuditLog(userId || null, `Backup Subido a Dropbox`, { filename: backupFileName, cloudPath: result.path });
       } else {
         console.warn(`[Backup] Cloud upload failed: ${result.error}`);
       }
@@ -388,11 +436,11 @@ function startAutomaticBackups() {
     console.log(`[Backup] Starting automatic backups every ${intervalText}`);
 
     // Create initial backup immediately
-    createBackup(1, 'auto (inicial)');
+    createBackup(null, 'auto (inicial)');
 
     // Set recurring backups
     backupInterval = setInterval(() => {
-      createBackup(1, 'auto');
+      createBackup(null, 'auto');
     }, intervalMs);
   });
 }
@@ -423,58 +471,94 @@ app.post("/api/auth/login", (req, res) => {
     return res.status(400).json({ error: "Usuario y contraseña son obligatorios." });
   }
 
-  const userSql = `
-    SELECT u.id, u.nombre_usuario, u.nombre_completo, u.contrasena, u.rol_id, r.nombre as role
-    FROM usuarios u
-    LEFT JOIN roles r ON u.rol_id = r.id
-    WHERE u.nombre_usuario = ?
-  `;
-
-  db.get(userSql, [username], async (err, user) => {
-    if (err || !user) {
-      return res.status(401).json({ error: "Credenciales inválidas." });
+  // Freno a la fuerza bruta: antes no había ningún límite de intentos y el único
+  // coste de probar contraseñas era el de bcrypt.
+  auth.estaBloqueado(db, username, 'login', (bloqueoErr, bloqueo) => {
+    if (bloqueoErr) {
+      console.error("Error comprobando intentos de acceso:", bloqueoErr.message);
+      return res.status(500).json({ error: "Error al validar el acceso." });
     }
 
-    const passwordMatch = await bcrypt.compare(password, user.contrasena);
+    if (bloqueo.bloqueado) {
+      return res.status(429).json({
+        error: "DEMASIADOS_INTENTOS",
+        message: `Demasiados intentos fallidos. Espera ${bloqueo.minutosRestantes} minuto(s) e inténtalo de nuevo.`
+      });
+    }
 
-    if (passwordMatch) {
-      // Si la contraseña es correcta, busca los permisos del rol
+    const userSql = `
+      SELECT u.id, u.nombre_usuario, u.nombre_completo, u.contrasena, u.rol_id, r.nombre as role
+      FROM usuarios u
+      LEFT JOIN roles r ON u.rol_id = r.id
+      WHERE u.nombre_usuario = ?
+    `;
+
+    db.get(userSql, [username], async (err, user) => {
+      if (err) {
+        console.error("Error buscando el usuario:", err.message);
+        return res.status(500).json({ error: "Error al iniciar sesión." });
+      }
+
+      // Mismo mensaje y mismo registro tanto si el usuario no existe como si la
+      // contraseña es incorrecta, para no revelar qué usuarios existen.
+      if (!user || !(await bcrypt.compare(password, user.contrasena))) {
+        auth.registrarIntento(db, username, 'login', false);
+        return res.status(401).json({ error: "Credenciales inválidas." });
+      }
+
       const permissionsSql = `
         SELECT p.name FROM permissions p
         JOIN rol_permisos rp ON p.id = rp.permission_id
         WHERE rp.rol_id = ?
       `;
+
       db.all(permissionsSql, [user.rol_id], (permErr, permissions) => {
         if (permErr) {
           console.error("Error fetching permissions:", permErr);
           return res.status(500).json({ error: "Error al obtener los permisos del usuario." });
         }
 
-        const permissionNames = permissions.map(p => p.name);
+        auth.crearSesion(db, user.id, (sesionErr, sesion) => {
+          if (sesionErr) {
+            console.error("Error creando la sesión:", sesionErr.message);
+            return res.status(500).json({ error: "Error al iniciar la sesión." });
+          }
 
-        res.json({
-          message: "Inicio de sesión exitoso.",
-          userId: user.id,
-          name: user.nombre_completo,
-          username: user.nombre_usuario,
-          role: user.role || 'Sin rol',
-          permissions: permissionNames,
+          auth.limpiarIntentos(db, username, 'login');
+
+          res.json({
+            message: "Inicio de sesión exitoso.",
+            token: sesion.token,
+            expiraEn: sesion.expiraEn,
+            userId: user.id,
+            name: user.nombre_completo,
+            username: user.nombre_usuario,
+            role: user.role || 'Sin rol',
+            permissions: permissions.map(p => p.name),
+          });
+
+          createAuditLog(user.id, "Inicio de Sesión", { username: user.nombre_usuario });
         });
-        createAuditLog(user.id, "Inicio de Sesión", { username: user.nombre_usuario });
       });
-    } else {
-      res.status(401).json({ error: "Credenciales inválidas." });
-    }
+    });
   });
 });
 
 
-app.post("/api/auth/logout", (req, res) => {
-  const { userId, username } = req.body;
-  if (userId) {
-    createAuditLog(userId, "Cierre de Sesión", { username: username || "Desconocido" });
-  }
-  res.json({ message: "Sesión cerrada exitosamente." });
+app.post("/api/auth/logout", requireAuth, (req, res) => {
+  const token = auth.tokenDePeticion(req);
+  const { id, nombre_usuario } = req.user;
+
+  // Cerrar sesión ahora invalida el token de verdad; antes solo escribía en la
+  // bitácora y el "token" del cliente no existía.
+  auth.eliminarSesion(db, token, (err) => {
+    if (err) {
+      console.error("Error cerrando la sesión:", err.message);
+      return res.status(500).json({ error: "Error al cerrar la sesión." });
+    }
+    createAuditLog(id, "Cierre de Sesión", { username: nombre_usuario });
+    res.json({ message: "Sesión cerrada exitosamente." });
+  });
 });
 
 
@@ -489,7 +573,11 @@ app.get("/api/security-questions", (req, res) => {
   });
 });
 
-app.get("/api/users/:username/security-questions", (req, res) => {
+// Ruta del flujo de recuperación de contraseña (busca por nombre de usuario).
+// Antes era /api/users/:username/security-questions y tapaba a
+// /api/users/:userId/security-questions, que quedaba inalcanzable: la pantalla
+// de Ajustes pedía las preguntas por id y siempre recibía una lista vacía.
+app.get("/api/password-recovery/:username/security-questions", (req, res) => {
   const { username } = req.params;
   const sql = `
     SELECT ps.id, ps.pregunta FROM preguntas_seguridad ps
@@ -513,47 +601,75 @@ app.post("/api/auth/recover-password", async (req, res) => {
     return res.status(400).json({ error: "Datos inválidos." });
   }
 
-  const getAnswersSql = `
-    SELECT rsu.respuesta FROM respuestas_seguridad_usuario rsu
-    JOIN usuarios u ON rsu.usuario_id = u.id
-    WHERE u.nombre_usuario = ? ORDER BY rsu.pregunta_id
-  `;
+  if (typeof newPassword !== 'string' || newPassword.length < 6) {
+    return res.status(400).json({ error: "La nueva contraseña debe tener al menos 6 caracteres." });
+  }
 
-  db.all(getAnswersSql, [username], async (err, storedAnswers) => {
-    if (err || storedAnswers.length !== answers.length) {
-      return res.status(400).json({ error: "Error en las respuestas." });
+  // Este endpoint cambia la contraseña sin conocer la anterior, así que es el
+  // camino más goloso para un atacante. Sin límite de intentos, las respuestas
+  // de seguridad se podían adivinar por fuerza bruta sin coste.
+  auth.estaBloqueado(db, username, 'recuperacion', (bloqueoErr, bloqueo) => {
+    if (bloqueoErr) {
+      console.error("Error comprobando intentos de recuperación:", bloqueoErr.message);
+      return res.status(500).json({ error: "Error al validar el acceso." });
     }
 
-    const allAnswersMatch = await Promise.all(
-      storedAnswers.map((stored, index) => bcrypt.compare(answers[index], stored.respuesta))
-    ).then((results) => results.every(Boolean));
+    if (bloqueo.bloqueado) {
+      return res.status(429).json({
+        error: "DEMASIADOS_INTENTOS",
+        message: `Demasiados intentos fallidos. Espera ${bloqueo.minutosRestantes} minuto(s) e inténtalo de nuevo.`
+      });
+    }
 
-    if (allAnswersMatch) {
+    const getAnswersSql = `
+      SELECT rsu.respuesta FROM respuestas_seguridad_usuario rsu
+      JOIN usuarios u ON rsu.usuario_id = u.id
+      WHERE u.nombre_usuario = ? ORDER BY rsu.pregunta_id
+    `;
+
+    db.all(getAnswersSql, [username], async (err, storedAnswers) => {
+      if (err || storedAnswers.length === 0 || storedAnswers.length !== answers.length) {
+        auth.registrarIntento(db, username, 'recuperacion', false);
+        return res.status(400).json({ error: "Error en las respuestas." });
+      }
+
+      const allAnswersMatch = await Promise.all(
+        storedAnswers.map((stored, index) => bcrypt.compare(String(answers[index] ?? ''), stored.respuesta))
+      ).then((results) => results.every(Boolean));
+
+      if (!allAnswersMatch) {
+        auth.registrarIntento(db, username, 'recuperacion', false);
+        return res.status(401).json({ error: "Las respuestas de seguridad no coinciden." });
+      }
+
       const hashedPassword = await bcrypt.hash(newPassword, saltRounds);
       const updateSql = `UPDATE usuarios SET contrasena = ? WHERE nombre_usuario = ?`;
+
       db.run(updateSql, [hashedPassword, username], (updateErr) => {
         if (updateErr) {
           return res.status(500).json({ error: "Error al actualizar la contraseña." });
         }
+
+        auth.limpiarIntentos(db, username, 'recuperacion');
         res.json({ message: "Contraseña actualizada exitosamente." });
 
-        // Get user ID for audit log
-        db.get(`SELECT id FROM usuarios WHERE nombre_usuario = ?`, [username], (err, row) => {
+        db.get(`SELECT id FROM usuarios WHERE nombre_usuario = ?`, [username], (getErr, row) => {
           if (row) {
+            // Cambiar la contraseña invalida cualquier sesión abierta: si alguien
+            // se había colado, queda fuera.
+            auth.eliminarSesionesDeUsuario(db, row.id);
             createAuditLog(row.id, "Recuperación de Contraseña", { username: username });
           }
         });
       });
-    } else {
-      res.status(401).json({ error: "Las respuestas de seguridad no coinciden." });
-    }
+    });
   });
 });
 
 // --- API Endpoints ---
 
 // Products
-app.get("/api/products", (req, res) => {
+app.get("/api/products", requireAuth, requirePermission("products:read"), (req, res) => {
   const sql = `SELECT id, nombre as name, descripcion as description, precio_costo, precio_venta, barcode, categoria, image_url FROM productos ORDER BY id DESC`;
   db.all(sql, [], (err, rows) => {
     if (err) {
@@ -564,7 +680,7 @@ app.get("/api/products", (req, res) => {
   });
 });
 
-app.get("/api/products/check-barcode/:barcode", (req, res) => {
+app.get("/api/products/check-barcode/:barcode", requireAuth, requirePermission("products:read"), (req, res) => {
   const { barcode } = req.params;
   const sql = `SELECT id FROM productos WHERE barcode = ?`;
   db.get(sql, [barcode], (err, row) => {
@@ -575,7 +691,7 @@ app.get("/api/products/check-barcode/:barcode", (req, res) => {
   });
 });
 
-app.post("/api/products", (req, res) => {
+app.post("/api/products", requireAuth, requirePermission("products:create"), (req, res) => {
   const { nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url } = req.body;
   const sql = `INSERT INTO productos (nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url) VALUES (?, ?, ?, ?, ?, ?, ?)`;
   db.run(sql, [nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url], function (err) {
@@ -584,11 +700,11 @@ app.post("/api/products", (req, res) => {
       return res.status(500).json({ error: "Error al guardar el producto.", details: err.message });
     }
     res.status(201).json({ message: "Producto agregado exitosamente.", productId: this.lastID });
-    createAuditLog(1, "Producto Creado", { newProductId: this.lastID, name: nombre });
+    createAuditLog(req.user.id, "Producto Creado", { newProductId: this.lastID, name: nombre });
   });
 });
 
-app.put("/api/products/:id", (req, res) => {
+app.put("/api/products/:id", requireAuth, requirePermission("products:update"), (req, res) => {
   const { id } = req.params;
   const { nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url } = req.body;
   const sql = `UPDATE productos SET nombre = ?, descripcion = ?, precio_costo = ?, precio_venta = ?, barcode = ?, categoria = ?, image_url = ? WHERE id = ?`;
@@ -597,79 +713,54 @@ app.put("/api/products/:id", (req, res) => {
       return res.status(500).json({ error: "Error al actualizar el producto." });
     }
     res.json({ message: "Producto actualizado exitosamente." });
-    createAuditLog(1, "Producto Actualizado", { updatedProductId: id, name: nombre });
+    createAuditLog(req.user.id, "Producto Actualizado", { updatedProductId: id, name: nombre });
   });
 });
 
-app.delete("/api/products/:id", (req, res) => {
+app.delete("/api/products/:id", requireAuth, requirePermission("products:delete"), (req, res) => {
   const { id } = req.params;
 
-  // PASO 1: Verificar si tiene ventas asociadas
-  const checkSql = `SELECT COUNT(*) as count FROM factura_detalles WHERE producto_id = ?`;
+  // El historial de ventas se conserva solo: factura_detalles.producto_id es
+  // ON DELETE SET NULL y cada línea guarda su propio snapshot del producto
+  // (nombre, descripción, categoría, código de barras).
+  //
+  // Antes este endpoint hacía `UPDATE factura_detalles SET producto_id = NULL`
+  // a mano, pero la columna era NOT NULL, así que borrar un producto que tuviera
+  // ventas fallaba siempre con error 500.
+  const contarVentasSql = `SELECT COUNT(*) as count FROM factura_detalles WHERE producto_id = ?`;
 
-  db.get(checkSql, [id], (err, row) => {
+  db.get(contarVentasSql, [id], (err, row) => {
     if (err) {
       return res.status(500).json({ error: "Error al verificar producto." });
     }
 
     const ventasCount = row.count;
 
-    if (ventasCount > 0) {
-      // PASO 2a: Tiene ventas - Desligar FK y borrar
-      db.serialize(() => {
-        // Desligar FK (permitir NULL en producto_id)
-        db.run(`UPDATE factura_detalles SET producto_id = NULL WHERE producto_id = ?`, [id], (updateErr) => {
-          if (updateErr) {
-            return res.status(500).json({ error: "Error al actualizar historial de ventas." });
-          }
+    db.run(`DELETE FROM productos WHERE id = ?`, [id], function (deleteErr) {
+      if (deleteErr) {
+        console.error("Error al eliminar el producto:", deleteErr.message);
+        return res.status(500).json({ error: "Error al eliminar el producto." });
+      }
 
-          // Ahora sí borrar el producto
-          db.run(`DELETE FROM productos WHERE id = ?`, [id], function (deleteErr) {
-            if (deleteErr) {
-              return res.status(500).json({ error: "Error al eliminar el producto." });
-            }
+      if (this.changes === 0) {
+        return res.status(404).json({ error: "Producto no encontrado." });
+      }
 
-            if (this.changes === 0) {
-              return res.status(404).json({ error: "Producto no encontrado." });
-            }
-
-            res.json({
-              success: true,
-              message: `Producto eliminado exitosamente. ${ventasCount} venta(s) histórica(s) preservada(s).`,
-              preservedSales: ventasCount
-            });
-
-            createAuditLog(1, "Producto Eliminado", {
-              deletedProductId: id,
-              preservedSales: ventasCount
-            });
-          });
-        });
+      res.json({
+        success: true,
+        message: ventasCount > 0
+          ? `Producto eliminado exitosamente. ${ventasCount} venta(s) histórica(s) preservada(s).`
+          : "Producto eliminado exitosamente.",
+        preservedSales: ventasCount
       });
-    } else {
-      // PASO 2b: No tiene ventas - Borrar directo
-      db.run(`DELETE FROM productos WHERE id = ?`, [id], function (deleteErr) {
-        if (deleteErr) {
-          return res.status(500).json({ error: "Error al eliminar el producto." });
-        }
 
-        if (this.changes === 0) {
-          return res.status(404).json({ error: "Producto no encontrado." });
-        }
-
-        res.json({
-          success: true,
-          message: "Producto eliminado exitosamente."
-        });
-
-        createAuditLog(1, "Producto Eliminado", { deletedProductId: id });
-      });
-    }
+      createAuditLog(req.user.id, "Producto Eliminado", { deletedProductId: id, preservedSales: ventasCount });
+    });
   });
 });
 
 // Categories
-app.get("/api/categories", (req, res) => {
+app.get("/api/categories", requireAuth, requirePermission("categories:read"), (req, res) => {
   const sql = `SELECT id_categoria as id, nombre_categoria as name, descripcion as description FROM categorias ORDER BY id_categoria DESC`;
   db.all(sql, [], (err, rows) => {
     if (err) {
@@ -680,7 +771,7 @@ app.get("/api/categories", (req, res) => {
   });
 });
 
-app.post("/api/categories", (req, res) => {
+app.post("/api/categories", requireAuth, requirePermission("categories:create"), (req, res) => {
   const { name, description } = req.body;
   const sql = `INSERT INTO categorias (nombre_categoria, descripcion) VALUES (?, ?)`;
   db.run(sql, [name, description], function (err) {
@@ -688,11 +779,11 @@ app.post("/api/categories", (req, res) => {
       return res.status(500).json({ error: "Error al guardar la categoría." });
     }
     res.status(201).json({ message: "Categoría agregada exitosamente.", categoryId: this.lastID });
-    createAuditLog(1, "Categoría Creada", { newCategoryId: this.lastID, name: name });
+    createAuditLog(req.user.id, "Categoría Creada", { newCategoryId: this.lastID, name: name });
   });
 });
 
-app.put("/api/categories/:id", (req, res) => {
+app.put("/api/categories/:id", requireAuth, requirePermission("categories:update"), (req, res) => {
   const { id } = req.params;
   const { name, description } = req.body;
   const sql = `UPDATE categorias SET nombre_categoria = ?, descripcion = ? WHERE id_categoria = ?`;
@@ -701,11 +792,11 @@ app.put("/api/categories/:id", (req, res) => {
       return res.status(500).json({ error: "Error al actualizar la categoría." });
     }
     res.json({ message: "Categoría actualizada exitosamente." });
-    createAuditLog(1, "Categoría Actualizada", { updatedCategoryId: id, name: name });
+    createAuditLog(req.user.id, "Categoría Actualizada", { updatedCategoryId: id, name: name });
   });
 });
 
-app.delete("/api/categories/:id", (req, res) => {
+app.delete("/api/categories/:id", requireAuth, requirePermission("categories:delete"), (req, res) => {
   const { id } = req.params;
 
   // PASO 1: Obtener nombre de categoría
@@ -749,7 +840,7 @@ app.delete("/api/categories/:id", (req, res) => {
           message: "Categoría eliminada exitosamente."
         });
 
-        createAuditLog(1, "Categoría Eliminada", {
+        createAuditLog(req.user.id, "Categoría Eliminada", {
           deletedCategoryId: id,
           categoryName: category.nombre_categoria
         });
@@ -759,7 +850,7 @@ app.delete("/api/categories/:id", (req, res) => {
 });
 
 // Sales
-app.get("/api/sales", (req, res) => {
+app.get("/api/sales", requireAuth, requirePermission("sales:read"), (req, res) => {
   const sql = `SELECT f.id, f.total_usd, f.estado, f.fecha_factura, f.ticket_impreso, u.nombre_completo as usuario_nombre
     FROM facturas f JOIN usuarios u ON f.usuario_id = u.id ORDER BY f.fecha_factura DESC`;
   db.all(sql, [], (err, rows) => {
@@ -771,43 +862,27 @@ app.get("/api/sales", (req, res) => {
   });
 });
 
-// Get ticket data for printing - MUST come before /api/sales/:id
-app.get("/api/sales/:id/ticket", (req, res) => {
+// Nota: aquí había una segunda definición de GET /api/sales/:id/ticket que
+// Express resolvía antes que la de más abajo y que usaba un JOIN interno con
+// productos, por lo que los tickets perdían las líneas de productos borrados.
+// Se eliminó; la versión buena (con LEFT JOIN y COALESCE sobre los snapshots)
+// es la única que queda.
+
+app.get("/api/sales/:id", requireAuth, requirePermission("sales:read"), (req, res) => {
+  // LEFT JOIN + COALESCE: si el producto fue borrado, se usan los datos que
+  // quedaron congelados en la línea de la factura.
   const { id } = req.params;
-
-  // Get factura data
-  const facturaSql = `SELECT f.id as factura_id, f.total_usd, f.fecha_factura, u.nombre_completo as usuario_nombre
-    FROM facturas f JOIN usuarios u ON f.usuario_id = u.id WHERE f.id = ?`;
-
-  db.get(facturaSql, [id], (err, factura) => {
-    if (err || !factura) {
-      return res.status(404).json({ error: "Factura no encontrada." });
-    }
-
-    // Get products
-    const productosSql = `SELECT fd.cantidad, fd.precio_unitario_usd, fd.subtotal_usd, p.nombre
-      FROM factura_detalles fd JOIN productos p ON fd.producto_id = p.id WHERE fd.factura_id = ?`;
-
-    db.all(productosSql, [id], (prodErr, productos) => {
-      if (prodErr) {
-        return res.status(500).json({ error: "Error al obtener productos de la factura." });
-      }
-
-      res.json({
-        factura_id: factura.factura_id,
-        total_usd: factura.total_usd,
-        fecha_factura: factura.fecha_factura,
-        usuario_nombre: factura.usuario_nombre,
-        productos: productos
-      });
-    });
-  });
-});
-
-app.get("/api/sales/:id", (req, res) => {
-  const { id } = req.params;
-  const sql = `SELECT fd.cantidad, fd.precio_unitario_usd, fd.subtotal_usd, p.nombre as producto_nombre, p.barcode as producto_barcode
-    FROM factura_detalles fd JOIN productos p ON fd.producto_id = p.id WHERE fd.factura_id = ?`;
+  const sql = `
+    SELECT
+      fd.cantidad,
+      fd.precio_unitario_usd,
+      fd.subtotal_usd,
+      COALESCE(fd.nombre_producto, p.nombre) as producto_nombre,
+      COALESCE(fd.barcode_producto, p.barcode) as producto_barcode
+    FROM factura_detalles fd
+    LEFT JOIN productos p ON fd.producto_id = p.id
+    WHERE fd.factura_id = ?
+  `;
   db.all(sql, [id], (err, rows) => {
     if (err) {
       res.status(500).json({ error: "Error al obtener los detalles de la venta." });
@@ -818,7 +893,7 @@ app.get("/api/sales/:id", (req, res) => {
 });
 
 // Create new sale
-app.post("/api/sales", (req, res) => {
+app.post("/api/sales", requireAuth, requirePermission("sales:create"), (req, res) => {
   const { userId, cart, total } = req.body;
 
   if (!userId || !cart || !Array.isArray(cart) || cart.length === 0 || !total) {
@@ -919,7 +994,7 @@ app.post("/api/sales", (req, res) => {
   });
 });
 
-app.put("/api/sales/:id/void", (req, res) => {
+app.put("/api/sales/:id/void", requireAuth, requirePermission("sales:void"), (req, res) => {
   const { id } = req.params;
   const sql = `UPDATE facturas SET estado = 'Anulada' WHERE id = ? AND estado = 'Completada'`;
   db.run(sql, [id], function (err) {
@@ -930,12 +1005,12 @@ app.put("/api/sales/:id/void", (req, res) => {
       return res.status(404).json({ error: "Venta no encontrada o ya anulada." });
     }
     res.json({ message: "Venta anulada exitosamente." });
-    createAuditLog(1, "Venta Anulada", { voidedSaleId: id });
+    createAuditLog(req.user.id, "Venta Anulada", { voidedSaleId: id });
   });
 });
 
 // Get sale ticket data with print status
-app.get("/api/sales/:id/ticket", (req, res) => {
+app.get("/api/sales/:id/ticket", requireAuth, requirePermission("sales:read"), (req, res) => {
   const { id } = req.params;
 
   const sql = `
@@ -986,7 +1061,7 @@ app.get("/api/sales/:id/ticket", (req, res) => {
 });
 
 // Mark ticket as printed
-app.post("/api/sales/:id/mark-printed", (req, res) => {
+app.post("/api/sales/:id/mark-printed", requireAuth, requirePermission("sales:create", "sales:reprint"), (req, res) => {
   const { id } = req.params;
 
   db.run(
@@ -1010,7 +1085,7 @@ app.post("/api/sales/:id/mark-printed", (req, res) => {
 // Dashboard Statistics Endpoints
 
 // Get daily sales for specific user
-app.get("/api/sales/daily/:userId", (req, res) => {
+app.get("/api/sales/daily/:userId", requireAuth, requireSelfOrPermission("userId", "dashboard:view_ventas_usuario", "reports:read"), (req, res) => {
   const { userId } = req.params;
   const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
 
@@ -1042,7 +1117,7 @@ app.get("/api/sales/daily/:userId", (req, res) => {
 });
 
 // Get weekly sales for specific user
-app.get("/api/sales/weekly/:userId", (req, res) => {
+app.get("/api/sales/weekly/:userId", requireAuth, requireSelfOrPermission("userId", "dashboard:view_ventas_usuario", "reports:read"), (req, res) => {
   const { userId } = req.params;
 
   const sql = `
@@ -1092,7 +1167,7 @@ app.get("/api/sales/weekly/:userId", (req, res) => {
 });
 
 // Get monthly sales (all users)
-app.get("/api/dashboard/monthly-sales", (req, res) => {
+app.get("/api/dashboard/monthly-sales", requireAuth, requirePermission("dashboard:view_ventas_mensuales"), (req, res) => {
   const months = parseInt(req.query.months) || 6;
 
   const sql = `
@@ -1121,7 +1196,7 @@ app.get("/api/dashboard/monthly-sales", (req, res) => {
 });
 
 // Get best sellers
-app.get("/api/dashboard/best-sellers", (req, res) => {
+app.get("/api/dashboard/best-sellers", requireAuth, requirePermission("dashboard:view_productos_vendidos"), (req, res) => {
   const limit = parseInt(req.query.limit) || 5;
 
   const sql = `
@@ -1146,7 +1221,7 @@ app.get("/api/dashboard/best-sellers", (req, res) => {
 });
 
 // Get sales by user (top users)
-app.get("/api/dashboard/sales-by-user", (req, res) => {
+app.get("/api/dashboard/sales-by-user", requireAuth, requirePermission("dashboard:view_ventas_usuario"), (req, res) => {
   const limit = parseInt(req.query.limit) || 5;
   const period = req.query.period || 'day'; // day, week, month
 
@@ -1190,7 +1265,7 @@ app.get("/api/dashboard/sales-by-user", (req, res) => {
 });
 
 // Get daily profit
-app.get("/api/dashboard/daily-profit", (req, res) => {
+app.get("/api/dashboard/daily-profit", requireAuth, requirePermission("dashboard:view_ganancia_dia"), (req, res) => {
   const today = new Date().toISOString().split('T')[0];
 
   const sql = `
@@ -1215,7 +1290,7 @@ app.get("/api/dashboard/daily-profit", (req, res) => {
 });
 
 // Get monthly total
-app.get("/api/dashboard/monthly-total", (req, res) => {
+app.get("/api/dashboard/monthly-total", requireAuth, requirePermission("dashboard:view_total_facturado"), (req, res) => {
   const sql = `
     SELECT ROUND(COALESCE(SUM(total_usd), 0), 2) as total
     FROM facturas
@@ -1236,7 +1311,7 @@ app.get("/api/dashboard/monthly-total", (req, res) => {
 // Reports Endpoints
 
 // Get all sales (with optional date filtering)
-app.get("/api/reports/sales", (req, res) => {
+app.get("/api/reports/sales", requireAuth, requirePermission("reports:read"), (req, res) => {
   const { startDate, endDate } = req.query;
 
   let sql = `
@@ -1269,7 +1344,7 @@ app.get("/api/reports/sales", (req, res) => {
 });
 
 // Get sales aggregated for charts (daily/weekly/monthly)
-app.get("/api/reports/sales/chart/:timeframe", (req, res) => {
+app.get("/api/reports/sales/chart/:timeframe", requireAuth, requirePermission("reports:read"), (req, res) => {
   const { timeframe } = req.params;
 
   let sql;
@@ -1333,7 +1408,7 @@ app.get("/api/reports/sales/chart/:timeframe", (req, res) => {
 });
 
 // Get all products for reports
-app.get("/api/reports/products", (req, res) => {
+app.get("/api/reports/products", requireAuth, requirePermission("reports:read"), (req, res) => {
   const sql = `
     SELECT 
       p.id,
@@ -1366,26 +1441,34 @@ app.get("/api/reports/products", (req, res) => {
 // Dollar History Endpoints - Removed duplicate endpoint, using the one below at line ~1770
 
 // Backups
-app.get("/api/backups", (req, res) => {
+app.get("/api/backups", requireAuth, requirePermission("backups:read"), (req, res) => {
   fs.readdir(backupDir, (err, files) => {
     if (err) {
       return res.status(500).json({ error: "No se pudo leer el directorio de backups." });
     }
+    // Incluye también los respaldos que crea el sistema de migraciones: si una
+    // actualización de esquema sale mal, esa copia es la vía de vuelta y debe
+    // poder elegirse desde la interfaz.
     const backups = files
-      .filter(file => file.startsWith("backup-") && file.endsWith(".db"))
+      .filter(file => (file.startsWith("backup-") || file.startsWith("pre-migracion-")) && file.endsWith(".db"))
       .map(file => {
         const stats = fs.statSync(path.join(backupDir, file));
-        return { filename: file, createdAt: stats.mtime, size: stats.size };
+        return {
+          filename: file,
+          createdAt: stats.mtime,
+          size: stats.size,
+          tipo: file.startsWith("pre-migracion-") ? "Previo a actualización" : "Copia de seguridad"
+        };
       })
       .sort((a, b) => b.createdAt - a.createdAt);
     res.json(backups);
   });
 });
 
-app.post("/api/backups/create", (req, res) => {
-  // req.body may be undefined if Content-Type is not application/json
-  const userId = (req.body && req.body.userId) ? req.body.userId : 1;
-  createBackup(userId, "manual", (err, message) => {
+app.post("/api/backups/create", requireAuth, requirePermission("backups:create"), (req, res) => {
+  // El usuario sale de la sesión, no del cuerpo de la petición: el cliente ya no
+  // decide a quién se le atribuye la acción.
+  createBackup(req.user.id, "manual", (err, message) => {
     if (err) {
       return res.status(500).json({ error: "No se pudo crear la copia de seguridad." });
     }
@@ -1394,30 +1477,90 @@ app.post("/api/backups/create", (req, res) => {
   });
 });
 
-app.post("/api/backups/restore", (req, res) => {
+// Solo nombres generados por createBackup o por el sistema de migraciones.
+// Sin esta lista blanca, un `filename` con "../" copiaba cualquier archivo del
+// disco encima de la base de datos de producción.
+const NOMBRE_BACKUP_VALIDO = /^(backup|pre-migracion)-[A-Za-z0-9._-]+\.db$/;
+
+/** Comprueba que el archivo empiece con la cabecera de una base SQLite. */
+function esArchivoSQLite(rutaArchivo) {
+  let fd;
+  try {
+    fd = fs.openSync(rutaArchivo, 'r');
+    const cabecera = Buffer.alloc(16);
+    fs.readSync(fd, cabecera, 0, 16, 0);
+    return cabecera.toString('utf8', 0, 15) === 'SQLite format 3';
+  } catch (err) {
+    return false;
+  } finally {
+    if (fd !== undefined) fs.closeSync(fd);
+  }
+}
+
+app.post("/api/backups/restore", requireAuth, requirePermission("backups:restore"), (req, res) => {
   const { filename } = req.body;
+
+  if (typeof filename !== 'string' || !NOMBRE_BACKUP_VALIDO.test(filename)) {
+    return res.status(400).json({ error: "Nombre de archivo de backup inválido." });
+  }
+
   const backupFilePath = path.join(backupDir, filename);
+
+  // Defensa en profundidad: la ruta resuelta debe quedar dentro de backupDir.
+  const dentroDeBackupDir = path.resolve(backupFilePath).startsWith(path.resolve(backupDir) + path.sep);
+  if (!dentroDeBackupDir) {
+    return res.status(400).json({ error: "Ruta de backup inválida." });
+  }
 
   if (!fs.existsSync(backupFilePath)) {
     return res.status(404).json({ error: "El archivo de backup no existe." });
   }
 
-  db.close(err => {
-    if (err) {
-      return res.status(500).json({ error: "No se pudo cerrar la base de datos para restaurar." });
+  if (!esArchivoSQLite(backupFilePath)) {
+    return res.status(400).json({ error: "El archivo no es una base de datos SQLite válida." });
+  }
+
+  // Respaldo de la base actual antes de sobrescribirla: si el backup elegido
+  // resulta estar dañado, todavía se puede volver atrás.
+  const marca = new Date().toISOString().replace(/[:.]/g, "-").replace("Z", "");
+  const respaldoPrevio = path.join(backupDir, `backup-pre-restauracion-${marca}.db`);
+
+  db.run(`VACUUM INTO ?`, [respaldoPrevio], (vacuumErr) => {
+    if (vacuumErr) {
+      console.error("[Restore] No se pudo respaldar la base actual:", vacuumErr.message);
+      return res.status(500).json({ error: "No se pudo respaldar la base actual antes de restaurar." });
     }
-    fs.copyFile(backupFilePath, dbPath, (copyErr) => {
-      connectToDatabase(); // Reconnect regardless of outcome
-      if (copyErr) {
-        return res.status(500).json({ error: "Ocurrió un error al restaurar la base de datos." });
+
+    db.close(err => {
+      if (err) {
+        return res.status(500).json({ error: "No se pudo cerrar la base de datos para restaurar." });
       }
-      res.json({ message: "Restauración completada." });
+
+      fs.copyFile(backupFilePath, dbPath, (copyErr) => {
+        if (copyErr) {
+          // Reconecta a lo que haya quedado para no dejar el servidor sin base.
+          connectToDatabase();
+          return res.status(500).json({ error: "Ocurrió un error al restaurar la base de datos." });
+        }
+
+        // El backup restaurado puede tener un esquema viejo: connectToDatabase
+        // vuelve a pasar las migraciones sobre él.
+        connectToDatabase((readyErr) => {
+          if (readyErr) {
+            return res.status(500).json({
+              error: "La base se restauró pero no se pudo preparar. Revisar los registros del servidor."
+            });
+          }
+          createAuditLog(req.user.id, "Backup Restaurado", { filename, respaldoPrevio: path.basename(respaldoPrevio) });
+          res.json({ message: "Restauración completada. La aplicación se recargará." });
+        });
+      });
     });
   });
 });
 
 // Backup Configuration Endpoints
-app.get("/api/settings/backup-config", (req, res) => {
+app.get("/api/settings/backup-config", requireAuth, requirePermission("backups:read", "backups:configure"), (req, res) => {
   loadBackupConfig((err, config) => {
     if (err) {
       return res.status(500).json({ error: "Error al obtener configuración de backups." });
@@ -1431,7 +1574,7 @@ app.get("/api/settings/backup-config", (req, res) => {
   });
 });
 
-app.post("/api/settings/backup-config", (req, res) => {
+app.post("/api/settings/backup-config", requireAuth, requirePermission("backups:configure"), (req, res) => {
   const { enabled, interval_value, interval_unit } = req.body;
 
   // Validations
@@ -1472,13 +1615,13 @@ app.post("/api/settings/backup-config", (req, res) => {
       setTimeout(() => startAutomaticBackups(), 500);
     }
 
-    createAuditLog(1, "Configuración de Backup Actualizada", { enabled, interval_value, interval_unit });
+    createAuditLog(req.user.id, "Configuración de Backup Actualizada", { enabled, interval_value, interval_unit });
     res.json({ message: "Configuración actualizada exitosamente." });
   });
 });
 
 // Users
-app.get("/api/users", (req, res) => {
+app.get("/api/users", requireAuth, requirePermission("users:read"), (req, res) => {
   const sql = `SELECT u.id, u.nombre_completo, u.nombre_usuario, u.cedula, u.telefono, r.nombre as role
                FROM usuarios u JOIN roles r ON u.rol_id = r.id ORDER BY u.id DESC`;
   db.all(sql, [], (err, rows) => {
@@ -1490,7 +1633,7 @@ app.get("/api/users", (req, res) => {
   });
 });
 
-app.post("/api/users", async (req, res) => {
+app.post("/api/users", requireAuth, requirePermission("users:create"), async (req, res) => {
   const { nombre_usuario, nombre_completo, cedula, telefono, password, role, answers } = req.body;
 
   if (!nombre_usuario || !nombre_completo || !cedula || !telefono || !password || !role) {
@@ -1544,7 +1687,7 @@ app.post("/api/users", async (req, res) => {
     }
 
     res.status(201).json({ message: "Usuario creado exitosamente.", userId: userId });
-    createAuditLog(1, "Usuario Creado", { newUserId: userId, username: nombre_usuario });
+    createAuditLog(req.user.id, "Usuario Creado", { newUserId: userId, username: nombre_usuario });
 
   } catch (error) {
     console.error("Error creating user:", error.message);
@@ -1562,7 +1705,7 @@ app.post("/api/users", async (req, res) => {
   }
 });
 
-app.put("/api/users/:id", async (req, res) => {
+app.put("/api/users/:id", requireAuth, requirePermission("users:update"), async (req, res) => {
   const { id } = req.params;
   const { nombre_completo, cedula, telefono, password, role } = req.body;
 
@@ -1614,7 +1757,7 @@ app.put("/api/users/:id", async (req, res) => {
     }
 
     res.json({ message: "Usuario actualizado exitosamente." });
-    createAuditLog(1, "Usuario Actualizado", { updatedUserId: id, nombre_completo: nombre_completo });
+    createAuditLog(req.user.id, "Usuario Actualizado", { updatedUserId: id, nombre_completo: nombre_completo });
 
   } catch (error) {
     console.error("Error updating user:", error.message);
@@ -1628,20 +1771,74 @@ app.put("/api/users/:id", async (req, res) => {
   }
 });
 
-app.delete("/api/users/:id", (req, res) => {
+app.delete("/api/users/:id", requireAuth, requirePermission("users:delete"), (req, res) => {
   const { id } = req.params;
-  const sql = `DELETE FROM usuarios WHERE id = ?`;
-  db.run(sql, [id], function (err) {
+
+  db.get(`SELECT id, nombre_usuario, rol_id FROM usuarios WHERE id = ?`, [id], (err, usuario) => {
     if (err) {
-      return res.status(500).json({ error: "Error al eliminar el usuario." });
+      return res.status(500).json({ error: "Error al verificar el usuario." });
     }
-    res.json({ message: "Usuario eliminado exitosamente." });
-    createAuditLog(1, "Usuario Eliminado", { deletedUserId: id });
+    if (!usuario) {
+      // Antes se respondía "eliminado exitosamente" aunque el usuario no existiera.
+      return res.status(404).json({ error: "Usuario no encontrado." });
+    }
+
+    // Un usuario con ventas registradas no puede borrarse: la factura quedaría
+    // sin responsable y se perdería la trazabilidad contable.
+    db.get(`SELECT COUNT(*) as count FROM facturas WHERE usuario_id = ?`, [id], (ventasErr, ventas) => {
+      if (ventasErr) {
+        return res.status(500).json({ error: "Error al verificar las ventas del usuario." });
+      }
+
+      if (ventas.count > 0) {
+        return res.status(400).json({
+          error: "USER_HAS_SALES",
+          count: ventas.count,
+          message: `No se puede eliminar a "${usuario.nombre_usuario}" porque tiene ${ventas.count} venta(s) registrada(s).`
+        });
+      }
+
+      // Tampoco puede quedar el sistema sin nadie capaz de administrar usuarios.
+      const contarAdminsSql = `
+        SELECT COUNT(DISTINCT u.id) as count
+        FROM usuarios u
+        JOIN rol_permisos rp ON rp.rol_id = u.rol_id
+        JOIN permissions p ON p.id = rp.permission_id
+        WHERE p.name = 'users:create' AND u.id != ?
+      `;
+
+      db.get(contarAdminsSql, [id], (adminErr, admins) => {
+        if (adminErr) {
+          return res.status(500).json({ error: "Error al verificar los administradores." });
+        }
+
+        if (admins.count === 0) {
+          return res.status(400).json({
+            error: "LAST_ADMIN",
+            message: "No se puede eliminar al único usuario que puede administrar usuarios."
+          });
+        }
+
+        db.run(`DELETE FROM usuarios WHERE id = ?`, [id], function (deleteErr) {
+          if (deleteErr) {
+            console.error("Error al eliminar el usuario:", deleteErr.message);
+            return res.status(500).json({ error: "Error al eliminar el usuario." });
+          }
+          // La bitácora del usuario se conserva: bitacora_acciones.usuario_id es
+          // ON DELETE SET NULL, no CASCADE.
+          res.json({ message: "Usuario eliminado exitosamente." });
+          createAuditLog(req.user.id, "Usuario Eliminado", {
+            deletedUserId: id,
+            username: usuario.nombre_usuario
+          });
+        });
+      });
+    });
   });
 });
 
 // Roles
-app.get("/api/roles", (req, res) => {
+app.get("/api/roles", requireAuth, requirePermission("roles:read", "users:read", "users:create", "users:update"), (req, res) => {
   const sql = `SELECT id, nombre FROM roles ORDER BY nombre ASC`;
   db.all(sql, [], (err, rows) => {
     if (err) {
@@ -1652,7 +1849,7 @@ app.get("/api/roles", (req, res) => {
   });
 });
 
-app.post("/api/roles", (req, res) => {
+app.post("/api/roles", requireAuth, requirePermission("roles:create"), (req, res) => {
   const { nombre } = req.body;
   const sql = `INSERT INTO roles (nombre) VALUES (?)`;
   db.run(sql, [nombre], function (err) {
@@ -1660,11 +1857,11 @@ app.post("/api/roles", (req, res) => {
       return res.status(500).json({ error: "Error al crear el rol." });
     }
     res.status(201).json({ message: "Rol creado exitosamente.", roleId: this.lastID });
-    createAuditLog(1, "Rol Creado", { newRoleId: this.lastID, name: nombre });
+    createAuditLog(req.user.id, "Rol Creado", { newRoleId: this.lastID, name: nombre });
   });
 });
 
-app.put("/api/roles/:id", (req, res) => {
+app.put("/api/roles/:id", requireAuth, requirePermission("roles:update"), (req, res) => {
   const { id } = req.params;
   const { nombre } = req.body;
   const sql = `UPDATE roles SET nombre = ? WHERE id = ?`;
@@ -1673,24 +1870,51 @@ app.put("/api/roles/:id", (req, res) => {
       return res.status(500).json({ error: "Error al actualizar el rol." });
     }
     res.json({ message: "Rol actualizado exitosamente." });
-    createAuditLog(1, "Rol Actualizado", { updatedRoleId: id, name: nombre });
+    createAuditLog(req.user.id, "Rol Actualizado", { updatedRoleId: id, name: nombre });
   });
 });
 
-app.delete("/api/roles/:id", (req, res) => {
+app.delete("/api/roles/:id", requireAuth, requirePermission("roles:delete"), (req, res) => {
   const { id } = req.params;
-  const sql = `DELETE FROM roles WHERE id = ?`;
-  db.run(sql, [id], function (err) {
+
+  db.get(`SELECT id, nombre FROM roles WHERE id = ?`, [id], (err, rol) => {
     if (err) {
-      return res.status(500).json({ error: "Error al eliminar el rol." });
+      return res.status(500).json({ error: "Error al verificar el rol." });
     }
-    res.json({ message: "Rol eliminado exitosamente." });
-    createAuditLog(1, "Rol Eliminado", { deletedRoleId: id });
+    if (!rol) {
+      return res.status(404).json({ error: "Rol no encontrado." });
+    }
+
+    // Borrar un rol en uso dejaba a esos usuarios con un rol_id colgante y,
+    // como /api/users hace un JOIN interno con roles, desaparecían de la lista.
+    db.get(`SELECT COUNT(*) as count FROM usuarios WHERE rol_id = ?`, [id], (usuariosErr, usuarios) => {
+      if (usuariosErr) {
+        return res.status(500).json({ error: "Error al verificar los usuarios del rol." });
+      }
+
+      if (usuarios.count > 0) {
+        return res.status(400).json({
+          error: "ROLE_IN_USE",
+          count: usuarios.count,
+          roleName: rol.nombre,
+          message: `No se puede eliminar el rol "${rol.nombre}" porque ${usuarios.count} usuario(s) lo tienen asignado.`
+        });
+      }
+
+      db.run(`DELETE FROM roles WHERE id = ?`, [id], function (deleteErr) {
+        if (deleteErr) {
+          console.error("Error al eliminar el rol:", deleteErr.message);
+          return res.status(500).json({ error: "Error al eliminar el rol." });
+        }
+        res.json({ message: "Rol eliminado exitosamente." });
+        createAuditLog(req.user.id, "Rol Eliminado", { deletedRoleId: id, name: rol.nombre });
+      });
+    });
   });
 });
 
 // Permissions
-app.get("/api/permissions", (req, res) => {
+app.get("/api/permissions", requireAuth, requirePermission("roles:read"), (req, res) => {
   const sql = `SELECT id, name, description FROM permissions ORDER BY id`;
   db.all(sql, [], (err, rows) => {
     if (err) {
@@ -1701,7 +1925,7 @@ app.get("/api/permissions", (req, res) => {
   });
 });
 
-app.get("/api/roles/:id/permissions", (req, res) => {
+app.get("/api/roles/:id/permissions", requireAuth, requirePermission("roles:read"), (req, res) => {
   const { id } = req.params;
   const sql = `
     SELECT p.id, p.name, p.description 
@@ -1718,7 +1942,7 @@ app.get("/api/roles/:id/permissions", (req, res) => {
   });
 });
 
-app.put("/api/roles/:id/permissions", (req, res) => {
+app.put("/api/roles/:id/permissions", requireAuth, requirePermission("roles:update"), (req, res) => {
   const { id } = req.params;
   const { permissionIds } = req.body;
 
@@ -1754,12 +1978,15 @@ app.put("/api/roles/:id/permissions", (req, res) => {
 });
 
 // Get user permissions
-app.get("/api/users/:userId/permissions", (req, res) => {
+app.get("/api/users/:userId/permissions", requireAuth, requireSelfOrPermission("userId", "users:read"), (req, res) => {
   const { userId } = req.params;
 
+  // La tabla es `permissions` con columna `name`. Esta consulta apuntaba a una
+  // tabla `permisos` y una columna `nombre` que no existen, así que el endpoint
+  // devolvía siempre 500 y los permisos nunca se refrescaban.
   const sql = `
-    SELECT p.nombre 
-    FROM permisos p
+    SELECT p.name
+    FROM permissions p
     JOIN rol_permisos rp ON p.id = rp.permission_id
     JOIN usuarios u ON rp.rol_id = u.rol_id
     WHERE u.id = ?
@@ -1770,18 +1997,22 @@ app.get("/api/users/:userId/permissions", (req, res) => {
       console.error("Error fetching user permissions:", err);
       return res.status(500).json({ error: "Error al obtener permisos." });
     }
-    const permissions = rows.map(row => row.nombre);
+    const permissions = rows.map(row => row.name);
     res.json(permissions);
   });
 });
 
 // Audit Log
-app.get("/api/audit-log", (req, res) => {
+app.get("/api/audit-log", requireAuth, requirePermission("dashboard:view_bitacora"), (req, res) => {
   const { username, date } = req.query;
+  // LEFT JOIN: las entradas cuyo usuario fue eliminado, y las que el sistema
+  // registra sin usuario asociado, deben seguir apareciendo. Con un JOIN interno
+  // desaparecían del historial.
   let sql = `
-    SELECT b.id, b.accion, b.detalles, b.fecha, u.nombre_usuario as user
+    SELECT b.id, b.accion, b.detalles, b.fecha,
+           COALESCE(u.nombre_usuario, 'Sistema') as user
     FROM bitacora_acciones b
-    JOIN usuarios u ON b.usuario_id = u.id
+    LEFT JOIN usuarios u ON b.usuario_id = u.id
     WHERE b.fecha IS NOT NULL AND b.fecha != ''
   `;
   const params = [];
@@ -1810,7 +2041,7 @@ app.get("/api/audit-log", (req, res) => {
 
 // Dollar History - Using existing tasas_de_cambio table
 // GET dollar history from database
-app.get("/api/dollar-history", (req, res) => {
+app.get("/api/dollar-history", requireAuth, (req, res) => {
   const sql = `SELECT id, tasa as rate, fecha as date, fecha_hora as timestamp FROM tasas_de_cambio ORDER BY fecha_hora DESC LIMIT 30`;
 
   db.all(sql, [], (err, rows) => {
@@ -1832,10 +2063,14 @@ app.get("/api/dollar-history", (req, res) => {
 
 // POST new dollar rate to database
 // Only creates a new entry if the rate is different from the last entry of the day
-app.post("/api/dollar-history", (req, res) => {
+app.post("/api/dollar-history", requireAuth, (req, res) => {
   const { rate } = req.body;
 
-  if (!rate || isNaN(rate)) {
+  // `!rate || isNaN(rate)` dejaba pasar tasas negativas: -250 no es falsy y no
+  // es NaN. Se exige un número finito y estrictamente positivo, con un techo
+  // razonable para atajar errores de tecleo o respuestas corruptas de la API.
+  const tasa = Number(rate);
+  if (!Number.isFinite(tasa) || tasa <= 0 || tasa > 1000000) {
     return res.status(400).json({ error: "Tasa de cambio inválida." });
   }
 
@@ -1852,7 +2087,7 @@ app.post("/api/dollar-history", (req, res) => {
     }
 
     // If there's already an entry for today with the same rate, don't create duplicate
-    if (existing && Math.abs(existing.tasa - rate) < 0.01) {
+    if (existing && Math.abs(existing.tasa - tasa) < 0.01) {
       return res.json({
         message: "Tasa ya registrada para hoy con el mismo valor.",
         entry: { date: today, rate: Number(existing.tasa).toFixed(2), timestamp: existing.fecha_hora }
@@ -1862,7 +2097,7 @@ app.post("/api/dollar-history", (req, res) => {
     // Insert new entry (either first of the day or different rate)
     const insertSql = `INSERT INTO tasas_de_cambio (tasa, fecha, fecha_hora) VALUES (?, ?, ?)`;
 
-    db.run(insertSql, [rate, today, now], function (insertErr) {
+    db.run(insertSql, [tasa, today, now], function (insertErr) {
       if (insertErr) {
         console.error("Error inserting rate:", insertErr);
         return res.status(500).json({ error: "Error al guardar la tasa." });
@@ -1870,7 +2105,7 @@ app.post("/api/dollar-history", (req, res) => {
 
       res.status(201).json({
         message: "Tasa guardada exitosamente.",
-        entry: { date: today, rate: Number(rate).toFixed(2), timestamp: now }
+        entry: { date: today, rate: tasa.toFixed(2), timestamp: now }
       });
     });
   });
@@ -1881,7 +2116,7 @@ app.post("/api/dollar-history", (req, res) => {
 // --- Security Settings Endpoints ---
 
 // Verify current password
-app.post("/api/users/verify-password", async (req, res) => {
+app.post("/api/users/verify-password", requireAuth, requireSelfOrPermission("userId"), async (req, res) => {
   const { userId, currentPassword } = req.body;
 
   if (!userId || !currentPassword) {
@@ -1901,7 +2136,7 @@ app.post("/api/users/verify-password", async (req, res) => {
 });
 
 // Change password
-app.post("/api/users/change-password", async (req, res) => {
+app.post("/api/users/change-password", requireAuth, requireSelfOrPermission("userId"), async (req, res) => {
   const { userId, currentPassword, newPassword } = req.body;
 
   if (!userId || !currentPassword || !newPassword) {
@@ -1944,6 +2179,13 @@ app.post("/api/users/change-password", async (req, res) => {
       });
     });
 
+    // Cambiar la contraseña cierra las demás sesiones del usuario: si alguien
+    // se había quedado dentro con la contraseña vieja, queda fuera.
+    db.run(`DELETE FROM sesiones WHERE usuario_id = ? AND token_hash != ?`,
+      [userId, req.sessionTokenHash || ''], (sesErr) => {
+        if (sesErr) console.error("Error cerrando sesiones anteriores:", sesErr.message);
+      });
+
     res.json({ message: "Contraseña actualizada exitosamente." });
     createAuditLog(userId, "Cambio de Contraseña", { username: user.nombre_usuario });
 
@@ -1954,7 +2196,7 @@ app.post("/api/users/change-password", async (req, res) => {
 });
 
 // Get user's current security questions (only the questions, not answers)
-app.get("/api/users/:userId/security-questions", (req, res) => {
+app.get("/api/users/:userId/security-questions", requireAuth, requireSelfOrPermission("userId", "users:update"), (req, res) => {
   const { userId } = req.params;
 
   const sql = `
@@ -1974,7 +2216,7 @@ app.get("/api/users/:userId/security-questions", (req, res) => {
 });
 
 // Update user's security questions
-app.put("/api/users/:userId/security-questions", async (req, res) => {
+app.put("/api/users/:userId/security-questions", requireAuth, requireSelfOrPermission("userId"), async (req, res) => {
   const { userId } = req.params;
   const { currentPassword, questions } = req.body;
 
@@ -2050,7 +2292,7 @@ app.put("/api/users/:userId/security-questions", async (req, res) => {
 // =============================================
 
 // Create manual error report (user-submitted)
-app.post("/api/error-reports", (req, res) => {
+app.post("/api/error-reports", requireAuth, (req, res) => {
   const { userId, modulo, accion, descripcion } = req.body;
 
   if (!userId || !modulo || !accion || !descripcion) {
@@ -2124,7 +2366,7 @@ app.post("/api/error-reports/automatic", (req, res) => {
 });
 
 // Get all error reports (requires errors:view permission)
-app.get("/api/error-reports", (req, res) => {
+app.get("/api/error-reports", requireAuth, requirePermission("errors:view"), (req, res) => {
   const { estado, modulo, tipo } = req.query;
 
   let sql = `
@@ -2162,7 +2404,7 @@ app.get("/api/error-reports", (req, res) => {
 });
 
 // Update error report status
-app.put("/api/error-reports/:id/status", (req, res) => {
+app.put("/api/error-reports/:id/status", requireAuth, requirePermission("errors:view"), (req, res) => {
   const { id } = req.params;
   const { estado, notas_resolucion } = req.body;
 
@@ -2205,7 +2447,7 @@ app.put("/api/error-reports/:id/status", (req, res) => {
 });
 
 // Get single error report
-app.get("/api/error-reports/:id", (req, res) => {
+app.get("/api/error-reports/:id", requireAuth, requirePermission("errors:view"), (req, res) => {
   const { id } = req.params;
 
   const sql = `
@@ -2230,7 +2472,7 @@ app.get("/api/error-reports/:id", (req, res) => {
 // --- Offers (Ofertas) Endpoints ---
 
 // Get all offers with product info
-app.get("/api/offers", (req, res) => {
+app.get("/api/offers", requireAuth, requirePermission("offers:read"), (req, res) => {
   const sql = `
     SELECT o.*, p.nombre as producto_nombre, p.precio_venta as precio_original
     FROM ofertas o
@@ -2247,7 +2489,7 @@ app.get("/api/offers", (req, res) => {
 });
 
 // Get active offers (current date within range)
-app.get("/api/offers/active", (req, res) => {
+app.get("/api/offers/active", requireAuth, requirePermission("offers:read", "products:read"), (req, res) => {
   const sql = `
     SELECT o.*, p.nombre as producto_nombre, p.precio_venta as precio_original
     FROM ofertas o
@@ -2267,7 +2509,7 @@ app.get("/api/offers/active", (req, res) => {
 });
 
 // Create new offer
-app.post("/api/offers", (req, res) => {
+app.post("/api/offers", requireAuth, requirePermission("offers:create"), (req, res) => {
   const { producto_id, precio_oferta, fecha_inicio, fecha_fin } = req.body;
 
   if (!producto_id || !precio_oferta || !fecha_inicio || !fecha_fin) {
@@ -2321,14 +2563,14 @@ app.post("/api/offers", (req, res) => {
           return res.status(500).json({ error: "Error al crear la oferta." });
         }
         res.status(201).json({ message: "Oferta creada exitosamente.", offerId: this.lastID });
-        createAuditLog(1, "Oferta Creada", { offerId: this.lastID, producto_id, precio_oferta });
+        createAuditLog(req.user.id, "Oferta Creada", { offerId: this.lastID, producto_id, precio_oferta });
       });
     });
   });
 });
 
 // Update offer
-app.put("/api/offers/:id", (req, res) => {
+app.put("/api/offers/:id", requireAuth, requirePermission("offers:update"), (req, res) => {
   const { id } = req.params;
   const { precio_oferta, fecha_inicio, fecha_fin, activo } = req.body;
 
@@ -2364,13 +2606,13 @@ app.put("/api/offers/:id", (req, res) => {
         return res.status(500).json({ error: "Error al actualizar la oferta." });
       }
       res.json({ message: "Oferta actualizada exitosamente." });
-      createAuditLog(1, "Oferta Actualizada", { offerId: id });
+      createAuditLog(req.user.id, "Oferta Actualizada", { offerId: id });
     });
   });
 });
 
 // Delete offer
-app.delete("/api/offers/:id", (req, res) => {
+app.delete("/api/offers/:id", requireAuth, requirePermission("offers:delete"), (req, res) => {
   const { id } = req.params;
 
   db.run(`DELETE FROM ofertas WHERE id = ?`, [id], function (err) {
@@ -2382,12 +2624,12 @@ app.delete("/api/offers/:id", (req, res) => {
       return res.status(404).json({ error: "Oferta no encontrada." });
     }
     res.json({ message: "Oferta eliminada exitosamente." });
-    createAuditLog(1, "Oferta Eliminada", { offerId: id });
+    createAuditLog(req.user.id, "Oferta Eliminada", { offerId: id });
   });
 });
 
 // Get products with their active offers (for sales module and tickets)
-app.get("/api/products/with-offers", (req, res) => {
+app.get("/api/products/with-offers", requireAuth, requirePermission("products:read"), (req, res) => {
   const sql = `
     SELECT 
       p.id, 
@@ -2421,8 +2663,56 @@ app.get("/api/products/with-offers", (req, res) => {
   });
 });
 
-// Start server
-app.listen(port, () => {
+// --- Manejo de errores no capturados ---
+// Sin estos manejadores, cualquier excepción dentro de un callback mataba el
+// proceso del servidor. Electron seguía mostrando la ventana y toda acción
+// fallaba con "No se pudo conectar con el servidor", sin explicación.
+
+process.on('uncaughtException', (err) => {
+  console.error('[Servidor] Excepción no capturada:', err && err.stack ? err.stack : err);
+  // No se sale del proceso: el punto de venta debe seguir atendiendo aunque una
+  // petición aislada haya fallado. Los errores fatales de arranque se tratan
+  // aparte, en el manejador de `listen`.
+});
+
+process.on('unhandledRejection', (motivo) => {
+  console.error('[Servidor] Promesa rechazada sin manejar:', motivo && motivo.stack ? motivo.stack : motivo);
+});
+
+// Cierra la base de datos ordenadamente cuando Electron termina el proceso.
+process.on('SIGTERM', cerrarOrdenadamente);
+process.on('SIGINT', cerrarOrdenadamente);
+
+let cerrando = false;
+function cerrarOrdenadamente() {
+  if (cerrando) return;
+  cerrando = true;
+  stopAutomaticBackups();
+  if (db) {
+    db.close(() => process.exit(0));
+    setTimeout(() => process.exit(0), 3000).unref();
+  } else {
+    process.exit(0);
+  }
+}
+
+// --- Arranque ---
+const servidor = app.listen(port, '127.0.0.1', () => {
   console.log(`Server is running on http://localhost:${port}`);
+  // Avisa al proceso principal de Electron de que el backend está listo.
+  if (process.send) process.send({ tipo: 'listo', port });
+});
+
+servidor.on('error', (err) => {
+  if (err.code === 'EADDRINUSE') {
+    // Suele significar que la aplicación ya está abierta. Antes esto mataba el
+    // proceso sin mensaje y la ventana quedaba inservible.
+    console.error(`[Servidor] El puerto ${port} ya está en uso. ¿La aplicación ya está abierta?`);
+    if (process.send) process.send({ tipo: 'puerto-ocupado', port });
+  } else {
+    console.error('[Servidor] No se pudo iniciar:', err.message);
+    if (process.send) process.send({ tipo: 'error-arranque', mensaje: err.message });
+  }
+  process.exit(1);
 });
 

@@ -144,6 +144,52 @@ function connectToDatabase(onReady) {
   });
 }
 
+// --- Ayudantes de base de datos ---
+// sqlite3 solo ofrece callbacks. Estas envolturas permiten escribir las
+// operaciones con varios pasos —como registrar una venta— de forma secuencial
+// y con un manejo de errores fiable, en vez de anidar callbacks y llevar la
+// cuenta de los pendientes a mano.
+
+function dbRun(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.run(sql, params, function (err) {
+      if (err) reject(err);
+      else resolve(this);
+    });
+  });
+}
+
+function dbGet(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.get(sql, params, (err, row) => (err ? reject(err) : resolve(row)));
+  });
+}
+
+function dbAll(sql, params = []) {
+  return new Promise((resolve, reject) => {
+    db.all(sql, params, (err, rows) => (err ? reject(err) : resolve(rows || [])));
+  });
+}
+
+/**
+ * Redondea a dos decimales evitando el error del binario flotante.
+ * Sin esto, 0.1 + 0.2 acaba guardándose como 0.30000000000000004 en la factura.
+ */
+function redondearMoneda(valor) {
+  return Math.round((Number(valor) + Number.EPSILON) * 100) / 100;
+}
+
+/** Alícuota de IVA configurada. Antes era la constante 0.16 en un componente. */
+async function leerAlicuotaIva() {
+  const fila = await dbGet(`SELECT valor FROM configuracion WHERE clave = 'alicuota_iva'`);
+  const alicuota = fila ? Number(fila.valor) : NaN;
+  if (!Number.isFinite(alicuota) || alicuota < 0 || alicuota > 1) {
+    console.warn('[Config] Alícuota de IVA inválida o ausente; se aplica 0.');
+    return 0;
+  }
+  return alicuota;
+}
+
 // Helper function for audit logging
 function createAuditLog(userId, action, details) {
   const sql = `INSERT INTO bitacora_acciones (usuario_id, accion, detalles, fecha) VALUES (?, ?, ?, ?)`;
@@ -893,105 +939,170 @@ app.get("/api/sales/:id", requireAuth, requirePermission("sales:read"), (req, re
 });
 
 // Create new sale
-app.post("/api/sales", requireAuth, requirePermission("sales:create"), (req, res) => {
-  const { userId, cart, total } = req.body;
+/**
+ * Registra una venta.
+ *
+ * El cliente envía únicamente qué producto y cuánta cantidad. Todo lo demás
+ * —precio unitario, oferta vigente, base imponible, IVA, total y tasa de
+ * cambio— lo resuelve el servidor contra la base de datos.
+ *
+ * Antes el navegador enviaba `cart` con los precios y un `total` ya calculado,
+ * y el servidor los guardaba tal cual: se podía registrar una venta de
+ * cualquier importe. Además el IVA se calculaba en el cliente y solo se
+ * guardaba dentro del total, con lo que las líneas y el total nunca cuadraban.
+ */
+app.post("/api/sales", requireAuth, requirePermission("sales:create"), async (req, res) => {
+  const { items } = req.body;
 
-  if (!userId || !cart || !Array.isArray(cart) || cart.length === 0 || !total) {
-    return res.status(400).json({ error: "Datos de venta inválidos." });
+  if (!Array.isArray(items) || items.length === 0) {
+    return res.status(400).json({ error: "La venta no tiene productos." });
   }
 
-  // Get the most recent exchange rate (ordered by timestamp)
-  const getTasaSql = `SELECT id, tasa FROM tasas_de_cambio ORDER BY fecha_hora DESC LIMIT 1`;
+  // Normaliza y valida las cantidades antes de tocar la base.
+  const lineasPedidas = [];
+  for (const item of items) {
+    const productoId = Number(item && item.producto_id);
+    const cantidad = Number(item && item.cantidad);
 
-  db.get(getTasaSql, [], (err, tasaRow) => {
-    if (err) {
-      console.error("Error getting exchange rate:", err);
-      return res.status(500).json({ error: "Error al obtener la tasa de cambio." });
+    if (!Number.isInteger(productoId) || productoId <= 0) {
+      return res.status(400).json({ error: "Hay un producto inválido en la venta." });
     }
-
-    // If no exchange rate exists, create a default one
-    let tasa_id = 1;
-    let tasa = 1.0;
-
-    if (tasaRow) {
-      tasa_id = tasaRow.id;
-      tasa = tasaRow.tasa;
+    if (!Number.isInteger(cantidad) || cantidad <= 0) {
+      return res.status(400).json({ error: "Las cantidades deben ser números enteros mayores que cero." });
     }
+    lineasPedidas.push({ productoId, cantidad });
+  }
 
-    const total_usd = parseFloat(total);
-    const total_ves = total_usd * tasa;
+  // Agrupa repeticiones del mismo producto en una sola línea.
+  const agrupadas = new Map();
+  for (const linea of lineasPedidas) {
+    agrupadas.set(linea.productoId, (agrupadas.get(linea.productoId) || 0) + linea.cantidad);
+  }
 
-    // Start transaction
-    db.serialize(() => {
-      db.run("BEGIN TRANSACTION");
-
-      // Insert factura
-      const insertFacturaSql = `INSERT INTO facturas (usuario_id, tasa_id, total_usd, total_ves, estado) VALUES (?, ?, ?, ?, 'Completada')`;
-
-      db.run(insertFacturaSql, [userId, tasa_id, total_usd, total_ves], function (facturaErr) {
-        if (facturaErr) {
-          db.run("ROLLBACK");
-          console.error("Error creating factura:", facturaErr);
-          return res.status(500).json({ error: "Error al crear la factura." });
-        }
-
-        const facturaId = this.lastID;
-
-        // Insert factura_detalles WITH product snapshot
-        const insertDetalleSql = `
-          INSERT INTO factura_detalles (
-            factura_id, producto_id, cantidad, precio_unitario_usd, subtotal_usd,
-            nombre_producto, descripcion_producto, categoria_producto, barcode_producto
-          )
-          SELECT ?, id, ?, ?, ?,
-                 nombre, descripcion, categoria, barcode
-          FROM productos 
-          WHERE id = ?
-        `;
-
-        let hasError = false;
-        let processedItems = 0;
-
-        cart.forEach((item) => {
-          const subtotal = item.price * item.quantity;
-          db.run(
-            insertDetalleSql,
-            [facturaId, item.quantity, item.price, subtotal, item.id],
-            (detalleErr) => {
-              if (detalleErr) {
-                hasError = true;
-                console.error("Error inserting detail:", detalleErr);
-              }
-
-              processedItems++;
-
-              // Check if all items processed
-              if (processedItems === cart.length) {
-                if (hasError) {
-                  db.run("ROLLBACK");
-                  return res.status(500).json({ error: "Error al guardar los detalles de la venta." });
-                }
-
-                db.run("COMMIT", (commitErr) => {
-                  if (commitErr) {
-                    db.run("ROLLBACK");
-                    return res.status(500).json({ error: "Error al confirmar la venta." });
-                  }
-
-                  createAuditLog(userId, "Venta Creada", { facturaId: facturaId, total_usd: total_usd });
-                  res.status(201).json({
-                    message: "Venta registrada exitosamente.",
-                    saleId: facturaId,
-                    total: total_usd
-                  });
-                });
-              }
-            }
-          );
-        });
+  try {
+    // --- Tasa de cambio vigente ---------------------------------------------
+    // Sin tasa la venta no se registra. Antes el servidor caía a 1.0 en
+    // silencio y guardaba una factura con total_ves igual a total_usd.
+    const tasaRow = await dbGet(`SELECT id, tasa FROM tasas_de_cambio ORDER BY fecha_hora DESC LIMIT 1`);
+    if (!tasaRow || !(tasaRow.tasa > 0)) {
+      return res.status(409).json({
+        error: "SIN_TASA_DE_CAMBIO",
+        message: "No hay tasa de cambio registrada. Actualízala antes de facturar."
       });
-    });
-  });
+    }
+
+    // --- Precios reales, desde la base ---------------------------------------
+    const alicuota = await leerAlicuotaIva();
+    const lineas = [];
+
+    for (const [productoId, cantidad] of agrupadas) {
+      const producto = await dbGet(
+        `SELECT id, nombre, descripcion, categoria, barcode, precio_venta, precio_costo
+         FROM productos WHERE id = ?`,
+        [productoId]
+      );
+
+      if (!producto) {
+        // Antes esto pasaba desapercibido: el INSERT ... SELECT insertaba cero
+        // filas sin error y la línea desaparecía de la factura, pero su importe
+        // seguía contando en el total.
+        return res.status(400).json({
+          error: "PRODUCTO_NO_ENCONTRADO",
+          message: `El producto con id ${productoId} ya no existe.`
+        });
+      }
+
+      // Oferta vigente, si la hay. El precio lo decide el servidor, no el cliente.
+      const oferta = await dbGet(
+        `SELECT precio_oferta FROM ofertas
+         WHERE producto_id = ? AND activo = 1
+           AND date('now') >= date(fecha_inicio) AND date('now') <= date(fecha_fin)
+         ORDER BY precio_oferta ASC LIMIT 1`,
+        [productoId]
+      );
+
+      const precioUnitario = oferta ? oferta.precio_oferta : producto.precio_venta;
+      lineas.push({
+        producto,
+        cantidad,
+        precioUnitario,
+        subtotal: redondearMoneda(precioUnitario * cantidad),
+        enOferta: Boolean(oferta),
+      });
+    }
+
+    // --- Importes ------------------------------------------------------------
+    const baseImponible = redondearMoneda(lineas.reduce((suma, l) => suma + l.subtotal, 0));
+    const montoIva = redondearMoneda(baseImponible * alicuota);
+    const totalUsd = redondearMoneda(baseImponible + montoIva);
+    const totalVes = redondearMoneda(totalUsd * tasaRow.tasa);
+
+    // --- Escritura atómica ---------------------------------------------------
+    // BEGIN IMMEDIATE toma el bloqueo de escritura desde el principio, en vez de
+    // descubrir a mitad de la transacción que otra petición está escribiendo.
+    await dbRun("BEGIN IMMEDIATE");
+
+    try {
+      const facturaResultado = await dbRun(
+        `INSERT INTO facturas
+           (usuario_id, tasa_id, tasa_aplicada, base_imponible, monto_iva, alicuota_iva,
+            total_usd, total_ves, estado)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'Completada')`,
+        [req.user.id, tasaRow.id, tasaRow.tasa, baseImponible, montoIva, alicuota, totalUsd, totalVes]
+      );
+
+      const facturaId = facturaResultado.lastID;
+
+      for (const linea of lineas) {
+        await dbRun(
+          `INSERT INTO factura_detalles
+             (factura_id, producto_id, cantidad, precio_unitario_usd, subtotal_usd,
+              nombre_producto, descripcion_producto, categoria_producto, barcode_producto,
+              precio_costo_producto)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          [
+            facturaId,
+            linea.producto.id,
+            linea.cantidad,
+            linea.precioUnitario,
+            linea.subtotal,
+            linea.producto.nombre,
+            linea.producto.descripcion,
+            linea.producto.categoria,
+            linea.producto.barcode,
+            linea.producto.precio_costo,
+          ]
+        );
+      }
+
+      await dbRun("COMMIT");
+
+      createAuditLog(req.user.id, "Venta Creada", {
+        facturaId,
+        base_imponible: baseImponible,
+        monto_iva: montoIva,
+        total_usd: totalUsd,
+        tasa: tasaRow.tasa,
+      });
+
+      res.status(201).json({
+        message: "Venta registrada exitosamente.",
+        saleId: facturaId,
+        base_imponible: baseImponible,
+        monto_iva: montoIva,
+        alicuota_iva: alicuota,
+        total: totalUsd,
+        total_ves: totalVes,
+        tasa_aplicada: tasaRow.tasa,
+      });
+    } catch (errorTransaccion) {
+      await dbRun("ROLLBACK").catch(() => {});
+      throw errorTransaccion;
+    }
+  } catch (error) {
+    console.error("Error registrando la venta:", error.message);
+    res.status(500).json({ error: "Error al registrar la venta." });
+  }
 });
 
 app.put("/api/sales/:id/void", requireAuth, requirePermission("sales:void"), (req, res) => {
@@ -1013,12 +1124,20 @@ app.put("/api/sales/:id/void", requireAuth, requirePermission("sales:void"), (re
 app.get("/api/sales/:id/ticket", requireAuth, requirePermission("sales:read"), (req, res) => {
   const { id } = req.params;
 
+  // Se devuelve el desglose fiscal y la tasa congelada en la factura. El ticket
+  // debe imprimirse con la tasa de la venta, no con la del momento de imprimir.
   const sql = `
-    SELECT 
+    SELECT
       f.id as factura_id,
       f.total_usd,
+      f.total_ves,
+      f.base_imponible,
+      f.monto_iva,
+      f.alicuota_iva,
+      f.tasa_aplicada,
       f.fecha_factura,
       f.ticket_impreso,
+      f.estado,
       u.nombre_completo as usuario_nombre
     FROM facturas f
     JOIN usuarios u ON f.usuario_id = u.id
@@ -1199,15 +1318,17 @@ app.get("/api/dashboard/monthly-sales", requireAuth, requirePermission("dashboar
 app.get("/api/dashboard/best-sellers", requireAuth, requirePermission("dashboard:view_productos_vendidos"), (req, res) => {
   const limit = parseInt(req.query.limit) || 5;
 
+  // LEFT JOIN + snapshot: un producto descatalogado no debe borrarse del
+  // ranking histórico de lo más vendido.
   const sql = `
-    SELECT 
-      p.nombre as name,
+    SELECT
+      COALESCE(fd.nombre_producto, p.nombre) as name,
       SUM(fd.cantidad) as sold
     FROM factura_detalles fd
-    JOIN productos p ON fd.producto_id = p.id
+    LEFT JOIN productos p ON fd.producto_id = p.id
     JOIN facturas f ON fd.factura_id = f.id
     WHERE f.estado = 'Completada'
-    GROUP BY fd.producto_id
+    GROUP BY COALESCE(fd.nombre_producto, p.nombre)
     ORDER BY sold DESC
     LIMIT ?
   `;
@@ -1268,12 +1389,19 @@ app.get("/api/dashboard/sales-by-user", requireAuth, requirePermission("dashboar
 app.get("/api/dashboard/daily-profit", requireAuth, requirePermission("dashboard:view_ganancia_dia"), (req, res) => {
   const today = new Date().toISOString().split('T')[0];
 
+  // La ganancia se calcula sobre la base imponible (sin IVA, que no es ingreso
+  // del negocio) y contra el costo congelado en la línea de la factura.
+  //
+  // Antes hacía un JOIN interno con productos y usaba p.precio_costo, el costo
+  // ACTUAL: cambiar el costo de un producto reescribía la ganancia de todas las
+  // ventas pasadas, y las ventas de productos ya borrados desaparecían del
+  // cálculo.
   const sql = `
-    SELECT 
+    SELECT
       ROUND(COALESCE(SUM(fd.subtotal_usd), 0), 2) as totalVentas,
-      ROUND(COALESCE(SUM(fd.cantidad * p.precio_costo), 0), 2) as totalCosto
+      ROUND(COALESCE(SUM(fd.cantidad * COALESCE(fd.precio_costo_producto, p.precio_costo, 0)), 0), 2) as totalCosto
     FROM factura_detalles fd
-    JOIN productos p ON fd.producto_id = p.id
+    LEFT JOIN productos p ON fd.producto_id = p.id
     JOIN facturas f ON fd.factura_id = f.id
     WHERE DATE(f.fecha_factura) = ?
       AND f.estado = 'Completada'
@@ -1314,12 +1442,17 @@ app.get("/api/dashboard/monthly-total", requireAuth, requirePermission("dashboar
 app.get("/api/reports/sales", requireAuth, requirePermission("reports:read"), (req, res) => {
   const { startDate, endDate } = req.query;
 
+  // Se devuelve el desglose además del total, para que un reporte pueda
+  // distinguir la base imponible del IVA en vez de mezclarlos.
   let sql = `
-    SELECT 
+    SELECT
       f.id,
       DATE(f.fecha_factura) as fecha,
       ROUND(f.total_usd, 2) as montoUSD,
       ROUND(f.total_ves, 2) as montoBS,
+      ROUND(COALESCE(f.base_imponible, f.total_usd), 2) as baseUSD,
+      ROUND(COALESCE(f.monto_iva, 0), 2) as ivaUSD,
+      f.tasa_aplicada as tasa,
       u.nombre_usuario as usuario
     FROM facturas f
     JOIN usuarios u ON f.usuario_id = u.id
@@ -1557,6 +1690,17 @@ app.post("/api/backups/restore", requireAuth, requirePermission("backups:restore
       });
     });
   });
+});
+
+// Alícuota de IVA vigente. La pantalla de ventas la usa para previsualizar el
+// desglose; el importe que vale es el que calcula el servidor al facturar.
+app.get("/api/settings/tax", requireAuth, async (req, res) => {
+  try {
+    res.json({ alicuota_iva: await leerAlicuotaIva() });
+  } catch (error) {
+    console.error("Error leyendo la alícuota de IVA:", error.message);
+    res.status(500).json({ error: "Error al obtener la configuración de IVA." });
+  }
 });
 
 // Backup Configuration Endpoints
@@ -2064,7 +2208,11 @@ app.get("/api/dollar-history", requireAuth, (req, res) => {
 // POST new dollar rate to database
 // Only creates a new entry if the rate is different from the last entry of the day
 app.post("/api/dollar-history", requireAuth, (req, res) => {
-  const { rate } = req.body;
+  // `origen` distingue la tasa que llega de la API externa de la que teclea un
+  // usuario. Sin carga manual, un local sin internet no podría facturar, porque
+  // la venta exige una tasa vigente.
+  const { rate, origen } = req.body;
+  const esManual = origen === 'manual';
 
   // `!rate || isNaN(rate)` dejaba pasar tasas negativas: -250 no es falsy y no
   // es NaN. Se exige un número finito y estrictamente positivo, con un techo
@@ -2086,8 +2234,9 @@ app.post("/api/dollar-history", requireAuth, (req, res) => {
       return res.status(500).json({ error: "Error al verificar la tasa existente." });
     }
 
-    // If there's already an entry for today with the same rate, don't create duplicate
-    if (existing && Math.abs(existing.tasa - tasa) < 0.01) {
+    // Una tasa tecleada a mano siempre se registra: es una decisión explícita
+    // del negocio y debe quedar en el historial aunque coincida con la vigente.
+    if (!esManual && existing && Math.abs(existing.tasa - tasa) < 0.01) {
       return res.json({
         message: "Tasa ya registrada para hoy con el mismo valor.",
         entry: { date: today, rate: Number(existing.tasa).toFixed(2), timestamp: existing.fecha_hora }
@@ -2104,9 +2253,13 @@ app.post("/api/dollar-history", requireAuth, (req, res) => {
       }
 
       res.status(201).json({
-        message: "Tasa guardada exitosamente.",
+        message: esManual ? "Tasa registrada manualmente." : "Tasa guardada exitosamente.",
         entry: { date: today, rate: tasa.toFixed(2), timestamp: now }
       });
+
+      if (esManual) {
+        createAuditLog(req.user.id, "Tasa de Cambio Manual", { tasa });
+      }
     });
   });
 });

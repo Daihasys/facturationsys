@@ -267,6 +267,96 @@ const migraciones = [
       await run(`CREATE INDEX IF NOT EXISTS idx_intentos_identificador ON intentos_login(identificador, accion, fecha)`);
     },
   },
+
+  {
+    version: 3,
+    nombre: 'desglose fiscal, tasa congelada y costo histórico',
+    async up(run, get, all) {
+      // Hasta ahora el IVA se calculaba en el navegador y solo se guardaba
+      // sumado dentro de facturas.total_usd. Las líneas se guardaban sin IVA,
+      // así que SUM(factura_detalles.subtotal_usd) y SUM(facturas.total_usd)
+      // nunca cuadraban: los paneles de ganancia y de facturación informaban
+      // bases distintas. Tampoco existía registro de la base imponible ni del
+      // monto de IVA, de modo que la información fiscal no era reconstruible.
+
+      await run(`ALTER TABLE facturas ADD COLUMN base_imponible REAL`);
+      await run(`ALTER TABLE facturas ADD COLUMN monto_iva REAL`);
+      await run(`ALTER TABLE facturas ADD COLUMN alicuota_iva REAL`);
+
+      // La tasa se congela en la propia factura. Antes solo se guardaba tasa_id
+      // y los tickets ni siquiera lo miraban: convertían con la tasa que la API
+      // externa devolviera en el momento de imprimir.
+      await run(`ALTER TABLE facturas ADD COLUMN tasa_aplicada REAL`);
+
+      // Costo del producto en el momento de la venta. Sin él, editar el costo
+      // de un producto recalculaba la ganancia de todas las ventas pasadas.
+      await run(`ALTER TABLE factura_detalles ADD COLUMN precio_costo_producto REAL`);
+
+      // Configuración del negocio. La alícuota de IVA era la constante 0.16
+      // incrustada en un componente de React.
+      await run(`
+        CREATE TABLE IF NOT EXISTS configuracion (
+          clave TEXT PRIMARY KEY,
+          valor TEXT NOT NULL,
+          descripcion TEXT,
+          actualizado_en DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+      `);
+      await run(
+        `INSERT OR IGNORE INTO configuracion (clave, valor, descripcion) VALUES (?, ?, ?)`,
+        ['alicuota_iva', '0.16', 'Alícuota de IVA aplicada a las ventas nuevas (0.16 = 16%)']
+      );
+
+      // --- Relleno de las facturas ya existentes ---------------------------
+      // En los datos actuales la relación es exacta: total_usd es la suma de
+      // las líneas multiplicada por 1.16, y total_ves / total_usd coincide con
+      // la tasa registrada. Por eso el desglose se reconstruye, no se estima.
+      const facturas = await all(`
+        SELECT f.id, f.total_usd, f.total_ves, f.tasa_id,
+               (SELECT SUM(fd.subtotal_usd) FROM factura_detalles fd WHERE fd.factura_id = f.id) AS base
+        FROM facturas f
+      `);
+
+      for (const factura of facturas) {
+        const base = factura.base;
+        const total = factura.total_usd;
+
+        // Tasa: la de la factura si existe; si no, la que se deduce del importe.
+        const filaTasa = await get(`SELECT tasa FROM tasas_de_cambio WHERE id = ?`, [factura.tasa_id]);
+        let tasaAplicada = filaTasa ? filaTasa.tasa : null;
+        if (!tasaAplicada && total > 0) tasaAplicada = factura.total_ves / total;
+
+        if (base === null || base === undefined || total === null) {
+          // Factura sin líneas: no hay desglose que reconstruir. Se deja el IVA
+          // en cero antes que inventar una cifra.
+          await run(
+            `UPDATE facturas SET base_imponible = ?, monto_iva = 0, alicuota_iva = 0, tasa_aplicada = ? WHERE id = ?`,
+            [total, tasaAplicada, factura.id]
+          );
+          continue;
+        }
+
+        const iva = total - base;
+        const alicuota = base > 0 ? iva / base : 0;
+
+        await run(
+          `UPDATE facturas SET base_imponible = ?, monto_iva = ?, alicuota_iva = ?, tasa_aplicada = ? WHERE id = ?`,
+          [base, iva, alicuota, tasaAplicada, factura.id]
+        );
+      }
+
+      // Costo histórico: para las ventas ya registradas no existe el dato, así
+      // que se usa el costo actual del producto como mejor aproximación. Es
+      // aproximado y queda dicho: de aquí en adelante se congela en la venta.
+      await run(`
+        UPDATE factura_detalles
+        SET precio_costo_producto = (
+          SELECT p.precio_costo FROM productos p WHERE p.id = factura_detalles.producto_id
+        )
+        WHERE precio_costo_producto IS NULL AND producto_id IS NOT NULL
+      `);
+    },
+  },
 ];
 
 /**

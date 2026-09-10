@@ -5,41 +5,39 @@
  */
 export const printThermalTicket = async (ticketData) => {
   try {
-    const { factura_id, total_usd, fecha_factura, usuario_nombre, productos } = ticketData;
+    const {
+      factura_id,
+      total_usd,
+      base_imponible,
+      monto_iva,
+      alicuota_iva,
+      tasa_aplicada,
+      fecha_factura,
+      usuario_nombre,
+      productos,
+    } = ticketData;
 
-    // Fetch real-time bolivar conversion rate from API
-    let bolivarConversionRate = 35.0; // Default fallback
-    const primaryApiUrl = 'https://ve.dolarapi.com/v1/dolares/oficial';
-    const fallbackApiUrl = 'https://api.dolarvzla.com/public/exchange-rate';
+    // La tasa es la que quedó congelada en la factura, no la del momento de
+    // imprimir. Antes se consultaba la API del dólar en vivo cada vez: reimprimir
+    // un ticket de hace un mes lo sacaba con bolívares de hoy, y sin conexión se
+    // usaba un valor fijo de 35 cuando la tasa real ronda varios cientos.
+    const bolivarConversionRate = Number(tasa_aplicada);
 
-    try {
-      const response = await fetch(primaryApiUrl);
-      if (response.ok) {
-        const data = await response.json();
-        if (data && data.promedio) {
-          bolivarConversionRate = data.promedio;
-        }
-      } else {
-        throw new Error('Primary API failed');
-      }
-    } catch (e) {
-      try {
-        const fallbackResponse = await fetch(fallbackApiUrl);
-        if (fallbackResponse.ok) {
-          const fallbackData = await fallbackResponse.json();
-          if (fallbackData && fallbackData.current && fallbackData.current.usd) {
-            bolivarConversionRate = fallbackData.current.usd;
-          }
-        }
-      } catch (fallbackError) {
-        console.warn('Could not fetch exchange rate, using default value');
-      }
+    if (!Number.isFinite(bolivarConversionRate) || bolivarConversionRate <= 0) {
+      // Solo puede ocurrir con facturas anteriores a la migración que además no
+      // tuvieran importe. Se avisa en lugar de imprimir cifras inventadas.
+      alert('Esta factura no tiene tasa de cambio registrada, así que no se puede imprimir el ticket en bolívares.');
+      return;
     }
 
-    // Calculate subtotal and IVA
-    // COMENTADO: Cliente no requiere IVA en esta versión
-    // const subtotal = productos.reduce((sum, item) => sum + item.subtotal_usd, 0);
-    // const iva = subtotal * 0.16;
+    // Desglose fiscal tal como se guardó en la venta. Antes las líneas sumaban
+    // la base y el total llevaba el IVA, sin decirlo: el ticket no cuadraba
+    // consigo mismo por un 16%.
+    const baseUsd = Number.isFinite(Number(base_imponible))
+      ? Number(base_imponible)
+      : productos.reduce((suma, item) => suma + item.subtotal_usd, 0);
+    const ivaUsd = Number.isFinite(Number(monto_iva)) ? Number(monto_iva) : 0;
+    const porcentajeIva = Number.isFinite(Number(alicuota_iva)) ? Number(alicuota_iva) * 100 : 0;
 
     // Format date
     const date = new Date(fecha_factura);
@@ -310,9 +308,22 @@ export const printThermalTicket = async (ticketData) => {
             </div>
 
             <div class="totals">
+              <div class="total-row">
+                <span>SUBTOTAL:</span>
+                <span>Bs. ${(baseUsd * bolivarConversionRate).toFixed(2)}</span>
+              </div>
+              ${ivaUsd > 0 ? `
+              <div class="total-row">
+                <span>IVA (${porcentajeIva.toFixed(0)}%):</span>
+                <span>Bs. ${(ivaUsd * bolivarConversionRate).toFixed(2)}</span>
+              </div>` : ''}
               <div class="total-row final">
                 <span>TOTAL:</span>
                 <span>Bs. ${(total_usd * bolivarConversionRate).toFixed(2)}</span>
+              </div>
+              <div class="total-row">
+                <span>TASA:</span>
+                <span>Bs. ${bolivarConversionRate.toFixed(2)} / $</span>
               </div>
             </div>
 

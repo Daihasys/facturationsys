@@ -24,7 +24,32 @@ Además hay **cinco bugs confirmados en producción** que hacen fallar operacion
 
 ## Estado de la remediación
 
-**Fases 0 y 1 completadas el 2026-09-10.** Los hallazgos marcados con ✅ ya están corregidos y verificados. Los marcados con ⏳ siguen abiertos y corresponden a fases posteriores.
+**Fases 0, 1 y 2 completadas el 2026-09-10.** Los hallazgos marcados con ✅ ya están corregidos y verificados. Los marcados con ⏳ siguen abiertos y corresponden a fases posteriores.
+
+### Fase 2 — Integridad del dinero (completada)
+
+El servidor ya no acepta importes del cliente. La pantalla de ventas envía únicamente `{producto_id, cantidad}`; el precio, la oferta vigente, la base imponible, el IVA, el total y la tasa los resuelve el backend contra la base de datos.
+
+- **Precios desde la base (§2.1).** El endpoint de venta busca cada producto, aplica la oferta vigente si la hay, y calcula los importes. Un producto inexistente ahora rechaza la venta con un mensaje claro; antes el `INSERT ... SELECT` insertaba cero filas sin error y la línea desaparecía de la factura mientras su importe seguía contando en el total.
+- **Desglose fiscal (§2.2).** `facturas` guarda `base_imponible`, `monto_iva`, `alicuota_iva` y `tasa_aplicada`. La alícuota vive en una tabla `configuracion`, no en una constante `0.16` dentro de un componente de React. El desglose vuelve a mostrarse en la pantalla de ventas y en el ticket: estaba comentado («cliente no requiere IVA») mientras el 16% se cobraba igual, así que el cliente pagaba un impuesto que no veía en ninguna parte.
+- **Tasa congelada (§2.3).** El ticket imprime con la tasa registrada en la factura. Se eliminó la consulta a la API del dólar en el momento de imprimir y el respaldo codificado de `35.0`, que con la tasa real en varios cientos sacaba tickets con importes siete veces menores.
+- **Ventas atribuidas al cajero real (§2.4).** `userId` sale de la sesión. Se eliminó el `userId: 1` codificado en el módulo de ventas.
+- **Sin tasa no se factura (§2.6).** La venta responde 409 en lugar de caer en silencio a una tasa de 1.0. Como contrapartida obligada, se añadió carga manual de tasa (`origen: 'manual'`), sin la cual un local sin internet no podría vender.
+- **Transacción real (§2.8).** `BEGIN IMMEDIATE`, inserciones secuenciales con promesas y `ROLLBACK` en cualquier fallo, en lugar de un `forEach` de callbacks con un contador de pendientes.
+- **Costo congelado (§2.10).** `factura_detalles.precio_costo_producto` guarda el costo del momento de la venta. La ganancia del día se calcula contra ese costo y sobre la base imponible, no sobre el total con IVA.
+
+**Migración v3 sobre los datos reales.** El desglose de las 6 facturas existentes se reconstruyó, no se estimó: en todas ellas `total_usd / SUM(subtotal_usd)` daba exactamente 1.16 y `total_ves / total_usd` coincidía con la tasa registrada, así que la base, el IVA y la tasa se derivan sin ambigüedad. El costo histórico de las 11 líneas se rellenó con el costo actual del producto, que es una aproximación y queda dicho como tal: solo las ventas nuevas lo llevan congelado de verdad.
+
+El descuadre que abría esta auditoría queda cerrado y explicado:
+
+| | Antes | Ahora |
+|---|---|---|
+| `SUM(facturas.total_usd)` | 426.88 | 426.88 (total con IVA) |
+| `SUM(facturas.base_imponible)` | no existía | 368.00 |
+| `SUM(factura_detalles.subtotal_usd)` | 368.00 | 368.00 |
+| Diferencia sin explicar | 58.88 (16%) | 0 — es el IVA, y está registrado |
+
+**Verificación ejecutada:** una venta enviando precio y total falsos al modo antiguo se rechaza. Una venta legítima de 2 unidades de un producto de $15 devuelve base 30.00, IVA 4.80, total 34.80 y `total_ves` 28 805.25 con la tasa vigente de 827.7371. Con una oferta activa de $9 sobre ese mismo producto de $15, el servidor cobra $18 de base sin que el cliente haya enviado precio alguno. Producto inexistente y cantidades negativas se rechazan con mensaje propio. Borrando todas las tasas, la venta responde `SIN_TASA_DE_CAMBIO`; tras cargar una tasa manual de 300.5, factura correctamente a esa tasa. Las facturas de prueba quedaron atribuidas al usuario de prueba, no al administrador, con `base + IVA − total = 0` y el costo congelado en cada línea. Todos los datos de prueba se eliminaron y las 16 tasas se restauraron: la base quedó con sus 6 facturas, 11 líneas, 2 usuarios, 16 tasas y 0 violaciones de integridad.
 
 ### Fase 1 — Autenticación y autorización (completada)
 
@@ -54,15 +79,25 @@ Nota sobre la bitácora: en esta fase los 18 `createAuditLog(1, ...)` pasaron a 
 
 ---
 
-### Lo que sigue abierto tras las Fases 0 y 1
+### Lo que sigue abierto tras las Fases 0, 1 y 2
 
-Todo lo relacionado con el dinero, que es la Fase 2:
+**37 de 48 hallazgos cerrados. Quedan 11**, ninguno de ellos crítico:
 
-- Los precios y el total los sigue decidiendo el cliente (§2.1).
-- El IVA se calcula en el navegador y no se desglosa; `facturas.total_usd` y `factura_detalles.subtotal_usd` siguen descuadrando un 16% (§2.2).
-- Los tickets siguen imprimiendo con la tasa del momento de impresión, no la de la venta (§2.3).
-- El módulo de ventas sigue enviando `userId: 1` codificado a mano, así que las ventas se siguen atribuyendo al administrador aunque la bitácora ya sea correcta (§2.4).
-- Sin control de inventario (§2.9) y sin congelar el costo histórico (§2.10).
+| Hallazgo | Fase |
+|---|---|
+| §1.4 Secretos en texto plano junto al ejecutable | 4 |
+| §1.7 Reportes automáticos sin límite de frecuencia | 4 |
+| §2.9 Sin control de inventario | 3 |
+| §3.6 `productos.categoria` es texto libre, no clave foránea | 3 |
+| §4.5 Agrupación mensual sin año en los reportes | 3 |
+| §4.7 Asignación de permisos con errores silenciados | 3 |
+| §5.6 Dropbox: token sin renovación y funciones muertas | 4 |
+| §6.1 URL del backend repetida 75 veces | 4 |
+| §6.3 `alert()` como mecanismo de error | 4 |
+| §6.5 La tasa se escribe en cada montaje del componente | 4 |
+| §7.2 El README describe funcionalidad que no existe | 4 |
+
+El más importante de los que quedan es **§1.4**: mientras el `.env` se empaquete junto al ejecutable, cada cliente recibe el token de la cuenta Dropbox donde se guardan los respaldos de todos los clientes. Es el único hallazgo restante que no se puede resolver solo con código local: requiere decidir dónde vive ese secreto.
 
 ---
 
@@ -143,7 +178,7 @@ Un usuario que escriba `<b>` o `<script>` en un reporte de error rompe el mensaj
 
 ## 2. Integridad de datos y dinero — Crítico
 
-### 2.1 Los precios y el total los decide el cliente ⏳
+### 2.1 Los precios y el total los decide el cliente ✅
 
 `server.js:821-830` — el endpoint de venta acepta `cart` y `total` del cliente y los guarda tal cual. Nunca consulta `productos.precio_venta` ni la oferta vigente para validar.
 
@@ -157,7 +192,7 @@ const subtotal = item.price * item.quantity;   // item.price viene del navegador
 
 **Corrección:** el servidor debe recibir solo `[{producto_id, cantidad}]`, resolver el precio efectivo (oferta activa o `precio_venta`) desde la base de datos, y calcular el total él mismo.
 
-### 2.2 El IVA se calcula en el cliente y no se desglosa — los totales no cuadran ⏳
+### 2.2 El IVA se calcula en el cliente y no se desglosa — los totales no cuadran ✅
 
 `src/components/pages/Sales.jsx:191-193`:
 
@@ -185,7 +220,7 @@ El panel de ganancias y el de facturación reportan bases distintas. No hay colu
 
 **Corrección:** almacenar en `facturas` las columnas `base_imponible`, `monto_iva`, `alicuota_iva` y `total_usd`, calculadas en el servidor. La alícuota debe ser configurable, no una constante `0.16` en un componente React.
 
-### 2.3 El ticket imprime con la tasa del momento de impresión, no la de la venta ⏳
+### 2.3 El ticket imprime con la tasa del momento de impresión, no la de la venta ✅
 
 `src/utils/printThermalTicket.js:11-36` — al imprimir, el ticket consulta la API externa del dólar en vivo y convierte con esa tasa. La factura tiene su propia tasa guardada (`facturas.tasa_id`, `facturas.total_ves`) y **se ignora por completo**.
 
@@ -202,7 +237,7 @@ Además, el ticket es internamente inconsistente: las líneas imprimen `subtotal
 
 **Corrección:** guardar la tasa en la factura y usarla siempre al imprimir. La API externa solo debe alimentar ventas nuevas.
 
-### 2.4 Toda venta se atribuye al usuario 1 ⏳ (bitácora corregida; el módulo de ventas sigue enviando userId: 1 — Fase 2)
+### 2.4 Toda venta se atribuye al usuario 1 ✅
 
 `src/components/pages/Sales.jsx:136`:
 
@@ -222,7 +257,7 @@ Agravante: `AuthContext.logout()` (`src/context/AuthContext.js:64`) comprueba `u
 
 **Impacto:** la bitácora, que es la función de control interno del sistema, atribuye casi todo al administrador. No sirve como evidencia.
 
-### 2.6 Sin tasa de cambio en la base, el servidor factura a 1:1 en silencio ⏳
+### 2.6 Sin tasa de cambio en la base, el servidor factura a 1:1 en silencio ✅
 
 `server.js:838-848`:
 
@@ -240,7 +275,7 @@ Si la tabla `tasas_de_cambio` está vacía —base recién instalada, o restaura
 
 `server.js:1838` — `if (!rate || isNaN(rate))`. Con `rate = -250`, `!rate` es `false` e `isNaN(-250)` es `false`: pasa la validación. No hay cota superior tampoco.
 
-### 2.8 La transacción de venta no es atómica en la práctica ⏳
+### 2.8 La transacción de venta no es atómica en la práctica ✅
 
 `server.js:855-918` — se abre `BEGIN TRANSACTION` y luego se lanza un `forEach` de inserciones asíncronas contando con un `processedItems` manual. Problemas:
 
@@ -258,7 +293,7 @@ La tabla `productos` no tiene columna de stock. Ninguna venta descuenta nada. El
 
 El README anuncia «Gestión centralizada de inventario con alertas de stock» y «múltiples métodos de pago». Ninguna de las dos existe.
 
-### 2.10 El costo histórico no se congela: la ganancia pasada cambia sola ⏳
+### 2.10 El costo histórico no se congela: la ganancia pasada cambia sola ✅
 
 `server.js:1193-1216` — el cálculo de ganancia hace `JOIN productos p` y usa `p.precio_costo`, el costo **actual**.
 
@@ -383,7 +418,7 @@ La **segunda** —la buena, con `COALESCE(fd.nombre_producto, p.nombre)` y `LEFT
 
 Funcionan por casualidad porque ambas devuelven `{id, pregunta}`, pero la primera busca por nombre de usuario y la segunda por ID. Cualquier llamada con un ID numérico devuelve una lista vacía.
 
-### 4.4 Consultas que excluyen productos eliminados ⏳
+### 4.4 Consultas que excluyen productos eliminados ✅
 
 - `/api/dashboard/best-sellers` (`server.js:1124`) — `JOIN productos` interno: los productos borrados desaparecen del ranking histórico.
 - `/api/dashboard/daily-profit` (`server.js:1193`) — igual: las ventas de productos borrados no cuentan para la ganancia del día.
@@ -478,7 +513,7 @@ Es una buena señal de la intención original: conviene retomarla al implementar
 
 Se ve el efecto en los datos: la tabla tiene 12 filas pero los IDs llegan a 143 (1 → 43 → 139 en las tres primeras). El filtro anti-duplicados solo actúa por día y valor idéntico.
 
-### 6.6 Sin modo offline para la tasa ⏳
+### 6.6 Sin modo offline para la tasa ✅
 
 Los cinco puntos que consultan la API del dólar (`DollarDisplay.jsx`, `Reports.jsx:458`, `ProductTicketReport.jsx:63`, `ThermalSaleTicket.jsx:9`, `printThermalTicket.js:12`) duplican el mismo bloque de código con su propio manejo de fallo. No hay forma de introducir una tasa manualmente. Para un punto de venta —que debe funcionar sin internet— es una dependencia externa en el camino crítico.
 
@@ -555,17 +590,17 @@ Sin esto, ninguna otra corrección de integridad es defendible.
 4. [x] Sustituir los 18 `createAuditLog(1, ...)` por `req.user.id` (§2.5).
 5. [x] Limitación de intentos en login y recuperación (§1.5).
 
-### Fase 2 — Integridad del dinero
+### Fase 2 — Integridad del dinero ✅ COMPLETADA (2026-09-10)
 
 Requiere migración de esquema y toca datos históricos: planificar el tratamiento de las facturas existentes.
 
-1. El servidor calcula precios y totales; el cliente solo envía `{producto_id, cantidad}` (§2.1).
-2. Columnas `base_imponible`, `monto_iva`, `alicuota_iva` en `facturas`; alícuota configurable (§2.2).
-3. `precio_costo_producto` en el snapshot de `factura_detalles` (§2.10).
-4. El ticket usa la tasa guardada en la factura; eliminar el respaldo codificado de 35.0 (§2.3).
-5. Bloquear la venta si no hay tasa vigente; permitir carga manual de tasa (§2.6, §6.6).
-6. Reescribir la transacción de venta de forma realmente atómica (§2.8).
-7. Enviar el `userId` real desde el módulo de ventas (§2.4).
+1. [x] El servidor calcula precios y totales; el cliente solo envía `{producto_id, cantidad}` (§2.1).
+2. [x] Columnas `base_imponible`, `monto_iva`, `alicuota_iva` en `facturas`; alícuota configurable (§2.2).
+3. [x] `precio_costo_producto` en el snapshot de `factura_detalles` (§2.10).
+4. [x] El ticket usa la tasa guardada en la factura; eliminar el respaldo codificado de 35.0 (§2.3).
+5. [x] Bloquear la venta si no hay tasa vigente; permitir carga manual de tasa (§2.6, §6.6).
+6. [x] Reescribir la transacción de venta de forma realmente atómica (§2.8).
+7. [x] Enviar el `userId` real desde el módulo de ventas (§2.4).
 
 ### Fase 3 — Modelo de datos y funcionalidad faltante
 

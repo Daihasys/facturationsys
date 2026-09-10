@@ -19,6 +19,7 @@ function Sales() {
   const [isErrorModalOpen, setIsErrorModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [isEmptyCartModalOpen, setIsEmptyCartModalOpen] = useState(false);
+  const [alicuotaIva, setAlicuotaIva] = useState(0);
 
   const getHeaders = () => ({
     'Content-Type': 'application/json',
@@ -41,8 +42,21 @@ function Sales() {
     }
   };
 
+  const fetchAlicuotaIva = async () => {
+    try {
+      const response = await fetch('http://localhost:4000/api/settings/tax');
+      if (response.ok) {
+        const data = await response.json();
+        setAlicuotaIva(Number(data.alicuota_iva) || 0);
+      }
+    } catch (error) {
+      console.error('Error al obtener la alícuota de IVA:', error);
+    }
+  };
+
   useEffect(() => {
     fetchProducts();
+    fetchAlicuotaIva();
     if (barcodeInputRef.current) {
       barcodeInputRef.current.focus();
     }
@@ -132,10 +146,15 @@ function Sales() {
       return;
     }
 
+    // Solo se envía qué se lleva y cuánto. El precio, la oferta vigente, el IVA
+    // y el total los calcula el servidor contra la base de datos.
+    //
+    // Antes se enviaba el carrito con los precios, un total ya calculado en el
+    // navegador y `userId: 1` codificado a mano: cualquiera podía registrar una
+    // venta por el importe que quisiera, y todas quedaban a nombre del
+    // administrador aunque hubiera vendido otra persona.
     const saleDataToSubmit = {
-      userId: 1, // Hardcoded user ID for now
-      cart: cart,
-      total: total
+      items: cart.map(item => ({ producto_id: item.id, cantidad: item.quantity }))
     };
 
     try {
@@ -148,13 +167,19 @@ function Sales() {
       const result = await response.json();
 
       if (!response.ok) {
-        throw new Error(result.error || 'Error al procesar la venta');
+        // El backend devuelve `message` legible y `error` como código
+        // (SIN_TASA_DE_CAMBIO, PRODUCTO_NO_ENCONTRADO...).
+        throw new Error(result.message || result.error || 'Error al procesar la venta');
       }
 
-      // Store sale data for the modal and printing
+      // El importe que se muestra y se imprime es el que confirmó el servidor,
+      // no el que había calculado esta pantalla.
       setSaleData({
         saleId: result.saleId,
-        total: total,
+        total: result.total,
+        base_imponible: result.base_imponible,
+        monto_iva: result.monto_iva,
+        tasa_aplicada: result.tasa_aplicada,
         message: result.message
       });
       setIsSuccessModalOpen(true);
@@ -188,8 +213,11 @@ function Sales() {
     (product.barcode && product.barcode.toLowerCase().includes(searchTerm.toLowerCase()))
   );
 
+  // Previsualización del importe. La cifra que se registra y se cobra es la que
+  // devuelve el servidor: aquí el IVA ya no es la constante 0.16 incrustada en
+  // el componente, sino la alícuota configurada en la base.
   const subtotal = cart.reduce((acc, item) => acc + item.price * item.quantity, 0);
-  const tax = subtotal * 0.16;
+  const tax = subtotal * alicuotaIva;
   const total = subtotal + tax;
 
   return (
@@ -301,16 +329,21 @@ function Sales() {
             )}
           </div>
           <div className="mt-auto">
-            {/* Subtotal e IVA comentados - se mantienen en cálculos para uso futuro */}
-            {/* <div className="flex justify-between text-sm mb-2">
-              <span className="text-gray-600">Subtotal</span>
-              <span>${subtotal.toFixed(2)}</span>
-            </div>
-            <div className="flex justify-between text-sm mb-2">
-              <span className="text-gray-600">IVA (16%)</span>
-              <span>${tax.toFixed(2)}</span>
-            </div>
-            <div className="border-t my-4"></div> */}
+            {/* El desglose estaba oculto mientras el IVA se cobraba igual: el
+                cliente pagaba un 16% que no veía en ninguna parte. */}
+            {alicuotaIva > 0 && (
+              <>
+                <div className="flex justify-between text-sm mb-2">
+                  <span className="text-gray-600">Subtotal</span>
+                  <span>${subtotal.toFixed(2)}</span>
+                </div>
+                <div className="flex justify-between text-sm mb-2">
+                  <span className="text-gray-600">IVA ({(alicuotaIva * 100).toFixed(0)}%)</span>
+                  <span>${tax.toFixed(2)}</span>
+                </div>
+                <div className="border-t my-4"></div>
+              </>
+            )}
             <div className="flex justify-between font-bold text-lg">
               <span>Total</span>
               <span>${total.toFixed(2)}</span>

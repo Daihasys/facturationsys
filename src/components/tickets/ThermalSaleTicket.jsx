@@ -1,57 +1,43 @@
-import React, { useState, useEffect } from 'react';
+import React from 'react';
 
+/**
+ * Nota: este componente no está montado en ninguna pantalla; el ticket que se
+ * imprime hoy lo genera `src/utils/printThermalTicket.js`. Se mantiene alineado
+ * con el resto para que no vuelva a introducir el fallo si se reutiliza.
+ */
 function ThermalSaleTicket({ ticketData }) {
-  const [bolivarConversionRate, setBolivarConversionRate] = useState(35.0); // Default fallback
-
-  // Fetch real-time bolivar conversion rate from API
-  useEffect(() => {
-    const fetchDollarPrice = async () => {
-      const primaryApiUrl = 'https://ve.dolarapi.com/v1/dolares/oficial';
-      const fallbackApiUrl = 'https://api.dolarvzla.com/public/exchange-rate';
-
-      try {
-        const response = await fetch(primaryApiUrl);
-        if (!response.ok) {
-          throw new Error('Primary API failed');
-        }
-        const data = await response.json();
-        if (data && data.promedio) {
-          setBolivarConversionRate(data.promedio);
-        } else {
-          throw new Error('Price not found in primary API response');
-        }
-      } catch (e) {
-        try {
-          const fallbackResponse = await fetch(fallbackApiUrl);
-          if (!fallbackResponse.ok) {
-            throw new Error('Fallback API failed');
-          }
-          const fallbackData = await fallbackResponse.json();
-          if (fallbackData && fallbackData.current && fallbackData.current.usd) {
-            setBolivarConversionRate(fallbackData.current.usd);
-          } else {
-            console.warn('Could not fetch exchange rate, using default value');
-          }
-        } catch (fallbackError) {
-          console.warn('Could not fetch exchange rate, using default value');
-        }
-      }
-    };
-
-    fetchDollarPrice();
-  }, []);
-
   if (!ticketData) {
     return <div style={{ padding: '10px', textAlign: 'center' }}>Cargando datos del ticket...</div>;
   }
 
-  const { factura_id, total_usd, fecha_factura, usuario_nombre, productos } = ticketData;
+  const {
+    factura_id,
+    total_usd,
+    base_imponible,
+    monto_iva,
+    tasa_aplicada,
+    fecha_factura,
+    usuario_nombre,
+    productos,
+  } = ticketData;
 
-  // Calculate subtotal and IVA
-  // COMENTADO: Cliente no requiere IVA en esta versión
-  // Para reactivar el IVA, descomenta las siguientes 2 líneas y la sección de totales más abajo
-  // const subtotal = productos.reduce((sum, item) => sum + item.subtotal_usd, 0);
-  // const iva = subtotal * 0.16;
+  // La tasa es la que quedó congelada en la factura. Antes se consultaba la API
+  // del dólar en vivo al renderizar, con un valor fijo de 35 como respaldo: el
+  // duplicado de un ticket nunca coincidía con el original.
+  const bolivarConversionRate = Number(tasa_aplicada);
+
+  if (!Number.isFinite(bolivarConversionRate) || bolivarConversionRate <= 0) {
+    return (
+      <div style={{ padding: '10px', textAlign: 'center' }}>
+        Esta factura no tiene tasa de cambio registrada.
+      </div>
+    );
+  }
+
+  const subtotal = Number.isFinite(Number(base_imponible))
+    ? Number(base_imponible)
+    : productos.reduce((sum, item) => sum + item.subtotal_usd, 0);
+  const iva = Number.isFinite(Number(monto_iva)) ? Number(monto_iva) : 0;
 
   return (
     <div className="thermal-ticket">
@@ -257,21 +243,26 @@ function ThermalSaleTicket({ ticketData }) {
         ))}
       </div>
 
-      {/* Totals */}
+      {/* Totales. El desglose estaba comentado mientras el IVA se cobraba
+          igual, así que las líneas del ticket no sumaban su propio total. */}
       <div className="thermal-totals">
-        {/* COMENTADO: Cliente no requiere mostrar subtotal e IVA en esta versión */}
-        {/* Para reactivar, descomenta las siguientes secciones */}
-        {/* <div className="thermal-total-row">
-          <span>SUBTOTAL:</span>
-          <span>${subtotal.toFixed(2)}</span>
-        </div>
         <div className="thermal-total-row">
-          <span>IVA (16%):</span>
-          <span>${iva.toFixed(2)}</span>
-        </div> */}
+          <span>SUBTOTAL:</span>
+          <span>Bs. {(subtotal * bolivarConversionRate).toFixed(2)}</span>
+        </div>
+        {iva > 0 && (
+          <div className="thermal-total-row">
+            <span>IVA:</span>
+            <span>Bs. {(iva * bolivarConversionRate).toFixed(2)}</span>
+          </div>
+        )}
         <div className="thermal-total-row final">
           <span>TOTAL:</span>
           <span>Bs. {(total_usd * bolivarConversionRate).toFixed(2)}</span>
+        </div>
+        <div className="thermal-total-row">
+          <span>TASA:</span>
+          <span>Bs. {bolivarConversionRate.toFixed(2)} / $</span>
         </div>
       </div>
 

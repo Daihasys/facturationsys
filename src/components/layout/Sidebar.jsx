@@ -161,16 +161,35 @@ export function SidebarItem({ icon, text, active, alert, onClick, to, requiredPe
   const { expanded } = useContext(SidebarContext)
   const { hasPermission } = useAuth(); // Use the useAuth hook
 
-  // If a requiredPermission is specified and the user doesn't have it, don't render the item
+  // Posición del tooltip en coordenadas de ventana.
+  //
+  // El tooltip estaba en `absolute left-full ml-6`, es decir sobresaliendo por el
+  // borde derecho de la barra. Como la lista que lo contiene tiene
+  // `overflow-y-auto`, y en CSS un eje no visible convierte el otro en `auto`,
+  // eso generaba una barra de desplazamiento horizontal al colapsar el menú, y
+  // de paso recortaba el propio tooltip. Con `fixed` sale del contenedor de
+  // scroll: ni empuja el ancho ni se recorta.
+  const [posicion, setPosicion] = useState(null);
+
   if (requiredPermission && !hasPermission(requiredPermission)) {
     return null;
   }
+
+  const mostrarTooltip = (evento) => {
+    if (expanded) return;
+    const r = evento.currentTarget.getBoundingClientRect();
+    setPosicion({ top: r.top + r.height / 2, left: r.right + 12 });
+  };
 
   return (
     <li className="relative">
       <NavLink
         to={to}
         onClick={onClick}
+        onMouseEnter={mostrarTooltip}
+        onMouseLeave={() => setPosicion(null)}
+        onFocus={mostrarTooltip}
+        onBlur={() => setPosicion(null)}
         className={`
           relative flex items-center py-2 my-1
           font-medium rounded-lg cursor-pointer
@@ -198,21 +217,20 @@ export function SidebarItem({ icon, text, active, alert, onClick, to, requiredPe
           />
         )}
 
-        {!expanded && (
-          <div
-            className={`
-            absolute left-full rounded-md px-2 py-1 ml-6
-            bg-havelock-blue-500 text-white text-sm
-            invisible opacity-20 -translate-x-3 transition-all
-            group-hover:visible group-hover:opacity-100 group-hover:translate-x-0
-            z-20 whitespace-nowrap
-        `}
-          >
-            {/* Tooltip con el texto que aparece cuando la barra está colapsada */}
-            {text}
-          </div>
-        )}
+        {/* Con la barra colapsada el icono queda sin etiqueta visible, así que el
+            nombre viaja en el título accesible además del tooltip. */}
+        {!expanded && <span className="sr-only">{text}</span>}
       </NavLink>
+
+      {!expanded && posicion && (
+        <div
+          role="tooltip"
+          style={{ top: posicion.top, left: posicion.left }}
+          className="fixed -translate-y-1/2 rounded-md px-2 py-1 bg-havelock-blue-500 text-white text-sm whitespace-nowrap shadow-lg z-50 pointer-events-none"
+        >
+          {text}
+        </div>
+      )}
     </li>
   )
 }

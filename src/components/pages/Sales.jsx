@@ -220,7 +220,7 @@ function Sales() {
   const disponibles = products.filter((p) => (p.stock || 0) > 0).length;
 
   return (
-    <div className="p-6 min-h-screen" onClick={() => barcodeInputRef.current && barcodeInputRef.current.focus()}>
+    <div className="p-6" onClick={() => barcodeInputRef.current && barcodeInputRef.current.focus()}>
       <input
         ref={barcodeInputRef}
         type="text"
@@ -229,15 +229,15 @@ function Sales() {
         onKeyDown={handleBarcodeScan}
         style={{ position: 'absolute', left: '-9999px' }}
       />
-      <div className="flex justify-between items-center mb-8 ml-4">
+      <div className="flex justify-between items-center mb-4">
         <h1 className="text-3xl font-bold text-gray-900">Módulo de Ventas</h1>
         <div className="w-72" onClick={(e) => e.stopPropagation()}>
           <DollarDisplay compact onRateChange={(tasa) => setExchangeRate(tasa)} />
         </div>
       </div>
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Left Column: Product List */}
-        <div className="lg:col-span-2 bg-white p-8 rounded-3xl shadow-lg flex flex-col h-[86vh]">
+        <div className="lg:col-span-2 bg-white p-8 rounded-3xl shadow-lg flex flex-col max-h-[calc(100vh-9rem)]">
           <div className="relative mb-4" onClick={(e) => e.stopPropagation()}>
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-havelock-blue-400" />
             <input
@@ -365,7 +365,7 @@ function Sales() {
         </div>
 
         {/* Right Column: Cart */}
-        <div className="bg-white p-8 rounded-3xl shadow-lg flex flex-col h-[86vh]">
+        <div className="bg-white p-8 rounded-3xl shadow-lg flex flex-col max-h-[calc(100vh-9rem)]">
           <h2 className="text-2xl font-bold mb-6 text-gray-800">Carrito de Compras</h2>
           <div className="flex-grow overflow-y-auto mb-6 pr-2">
             {cart.length === 0 ? (

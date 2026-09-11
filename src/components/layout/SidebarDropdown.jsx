@@ -36,13 +36,13 @@ export function SidebarDropdown({ icon, text, children, active, requiredPermissi
         className={`
           relative flex items-center py-2 my-1
           font-medium rounded-lg cursor-pointer
-          transition-all duration-200 ease-in-out group
+          transition-colors duration-150 group
           ${active ? "bg-havelock-blue-500 text-white shadow-md" : "hover:bg-havelock-blue-300 text-havelock-blue-50 hover:text-white active:scale-95"}
           ${expanded ? "px-3" : "justify-center"}
         `}
       >
         {icon}
-        <span className={`overflow-hidden transition-all ${expanded ? "w-48 ml-3" : "w-0"}`}>
+        <span className={`overflow-hidden whitespace-nowrap ${expanded ? "w-48 ml-3" : "w-0"}`}>
           {text}
         </span>
         {!expanded && <span className="sr-only">{text}</span>}

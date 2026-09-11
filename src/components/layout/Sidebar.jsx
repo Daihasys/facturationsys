@@ -50,53 +50,71 @@ export default function Sidebar({ children }) {
 
   return (
     <>
-      <aside className={`h-screen sticky top-0 z-10 transition-all duration-300 ease-in-out ${expanded ? "w-64" : "w-20"}`}>
-        <nav className="h-full flex flex-col bg-havelock-blue-400 rounded-r-[35px] shadow-[4px_0px_5px_0px_rgba(0,_0,_0,_0.1)] text-white">
-          <div className="py-2 pl-2 pr-[18px] flex justify-end items-center">
-            {/* Botón para expandir o contraer la barra lateral */}
+      {/*
+        Solo la barra anima su ancho, y solo esa propiedad.
+        Antes eran doce animaciones de `width` simultáneas (la barra, el logo,
+        las nueve etiquetas y el pie) todas con `transition-all`: `width` obliga
+        a recalcular la maquetación en cada fotograma, así que el colapso
+        recalculaba doce subárboles sesenta veces por segundo. Lo de dentro
+        cambia de golpe y el movimiento lo lleva la barra.
+      */}
+      <aside
+        className={`h-screen sticky top-0 z-10 shrink-0 transition-[width] duration-200 ease-out ${expanded ? "w-64" : "w-20"}`}
+      >
+        <nav className={`h-full flex flex-col bg-havelock-blue-400 shadow-[4px_0px_5px_0px_rgba(0,_0,_0,_0.1)] text-white transition-[border-radius] duration-200 ease-out ${expanded ? "rounded-r-[35px]" : "rounded-r-2xl"}`}>
+          {/* Marca y control de colapso comparten fila: el botón estaba solo en
+              una fila propia alineado a la derecha, y sin nada que lo anclara
+              flotaba como una acción principal cuando es un control de chrome. */}
+          <div className={`flex items-center gap-2 px-3 pt-3 pb-1 ${expanded ? "justify-between" : "justify-center"}`}>
+            {expanded && (
+              <img src={boxIcon} alt="" className="w-12 h-12 shrink-0" />
+            )}
             <button
               onClick={() => setExpanded((curr) => !curr)}
-              className="p-2 rounded-xl bg-havelock-blue-300 hover:bg-havelock-blue-200 active:scale-95 text-white shadow-sm hover:shadow-md transition-all duration-200 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100"
+              className="p-2 rounded-lg text-havelock-blue-100 hover:bg-havelock-blue-300 hover:text-white active:scale-95 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100"
               title={expanded ? "Colapsar menú" : "Expandir menú"}
+              aria-label={expanded ? "Colapsar menú" : "Expandir menú"}
+              aria-expanded={expanded}
             >
-              {expanded ? <ChevronFirst size={20} /> : <ChevronLast size={20} />}
+              {expanded
+                ? <ChevronFirst size={20} aria-hidden="true" />
+                : <ChevronLast size={20} aria-hidden="true" />}
             </button>
           </div>
 
-          <div className="flex justify-center py-3">
-            <img src={boxIcon} alt="Box Icon" className={`transition-all ${expanded ? 'w-[66px] h-[66px]' : 'w-11 h-11'}`} />
-          </div>
+          {!expanded && (
+            <div className="flex justify-center pb-2">
+              <img src={boxIcon} alt="" className="w-10 h-10" />
+            </div>
+          )}
 
           {/* Proveedor del contexto que comparte el estado `expanded` con los elementos hijos */}
           <SidebarContext.Provider value={{ expanded }}>
             <ul className="flex-1 px-3 overflow-y-auto">{children}</ul>
           </SidebarContext.Provider>
 
-          <div className="border-t border-havelock-blue-300 flex p-3 relative" ref={dropdownRef}>
-            {/* Información del usuario que se muestra al pie de la barra */}
-            <img
-              src={userIcon}
-              alt=""
-              className="w-10 h-10 rounded-md"
-            />
-            <div
-              className={`
-              flex justify-between items-center
-              overflow-hidden transition-all ${expanded ? "w-52 ml-3" : "w-0"}
-          `}
+          {/* El pie entero es el disparador del menú de cuenta.
+              Antes el botón de opciones vivía dentro del bloque que pasa a `w-0`
+              al colapsar, así que con la barra cerrada no había forma de llegar
+              a Configuraciones ni a Cerrar Sesión: quedaban inalcanzables. */}
+          <div className="border-t border-havelock-blue-300 p-3 relative" ref={dropdownRef}>
+            <button
+              onClick={toggleDropdown}
+              aria-haspopup="menu"
+              aria-expanded={isDropdownOpen}
+              aria-label={`Cuenta de ${user?.name || 'invitado'}. Abrir menú`}
+              className={`w-full flex items-center rounded-lg p-1 hover:bg-havelock-blue-300 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100 ${expanded ? "" : "justify-center"}`}
+              title={expanded ? "Más opciones" : `${user?.name || 'Invitado'} · Más opciones`}
             >
-              <div className="leading-4 text-white">
-                <h4 className="font-semibold">{user?.name || "Guest"}</h4>
-                <span className="text-xs text-havelock-blue-100">{user?.role || "No Role"}</span>
-              </div>
-              <button
-                onClick={toggleDropdown}
-                className="p-1.5 rounded-lg hover:bg-havelock-blue-300 text-havelock-blue-100 hover:text-white active:scale-90 transition-all duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100"
-                title="Más opciones" aria-label="Más opciones de cuenta"
-              >
-                <MoreVertical size={20} aria-hidden="true" />
-              </button>
-            </div>
+              <img src={userIcon} alt="" className="w-10 h-10 rounded-md shrink-0" />
+              <span className={`overflow-hidden flex items-center justify-between ${expanded ? "w-48 ml-3" : "w-0"}`}>
+                <span className="leading-4 text-left whitespace-nowrap">
+                  <span className="block font-semibold text-white">{user?.name || "Guest"}</span>
+                  <span className="block text-xs text-havelock-blue-100">{user?.role || "No Role"}</span>
+                </span>
+                <MoreVertical size={20} aria-hidden="true" className="text-havelock-blue-100 shrink-0" />
+              </span>
+            </button>
             {isDropdownOpen && (
               <div className="absolute bottom-full mb-2 w-48 bg-white rounded-md shadow-lg z-20 text-gray-800">
                 <ul className="py-1">
@@ -193,7 +211,7 @@ export function SidebarItem({ icon, text, active, alert, onClick, to, requiredPe
         className={`
           relative flex items-center py-2 my-1
           font-medium rounded-lg cursor-pointer
-          transition-all duration-200 ease-in-out group
+          transition-colors duration-150 group
           ${active
             ? "bg-havelock-blue-500 text-white shadow-md"
             : "hover:bg-havelock-blue-300 text-havelock-blue-50 hover:text-white active:scale-95"
@@ -203,8 +221,10 @@ export function SidebarItem({ icon, text, active, alert, onClick, to, requiredPe
       >
         {/* Icono principal de la opción del menú */}
         {icon}
+        {/* Sin transición de ancho: nueve de estas animándose a la vez eran la
+            causa de que el colapso se sintiera pesado. */}
         <span
-          className={`overflow-hidden transition-all ${expanded ? "w-52 ml-3" : "w-0"
+          className={`overflow-hidden whitespace-nowrap ${expanded ? "w-52 ml-3" : "w-0"
             }`}
         >
           {/* Texto de la opción, se oculta cuando la barra está colapsada */}

@@ -71,7 +71,7 @@ export default function Sidebar({ children }) {
             )}
             <button
               onClick={() => setExpanded((curr) => !curr)}
-              className="p-2 rounded-lg text-havelock-blue-100 hover:bg-havelock-blue-300 hover:text-white active:scale-95 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100"
+              className="p-2 rounded-lg text-white hover:bg-havelock-blue-300 active:scale-95 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100"
               title={expanded ? "Colapsar menú" : "Expandir menú"}
               aria-label={expanded ? "Colapsar menú" : "Expandir menú"}
               aria-expanded={expanded}

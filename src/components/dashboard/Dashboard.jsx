@@ -25,7 +25,7 @@ import ActivityBinnacle from "./ActivityBinnacle";
 // Chart Components with real data
 const MonthlySalesChart = ({ data }) => (
   <div className="bg-white p-6 rounded-[26px] shadow w-full h-full">
-    <h3 className="text-[20px] font-semibold text-havelock-blue-900 mb-4">
+    <h3 className="text-[20px] font-semibold text-havelock-blue-400 mb-4">
       Ventas Mensuales
     </h3>
     <ResponsiveContainer width="100%" height="85%">
@@ -219,7 +219,7 @@ function Dashboard() {
       id: 'total_facturado',
       permission: 'dashboard:view_total_facturado',
       component: (
-        <div className="min-h-[174px] bg-havelock-blue-500 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] h-full">
+        <div className="min-h-[174px] bg-havelock-blue-500 rounded-[26px] shadow p-6 flex flex-col justify-between h-full">
           <h4 className="text-[20px] font-semibold text-white">
             Total Facturado (Mes)
           </h4>
@@ -242,7 +242,7 @@ function Dashboard() {
           return (
             <FlippableCard
               frontContent={
-                <div className="min-h-[174px] bg-havelock-blue-300 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] h-full">
+                <div className="min-h-[174px] bg-havelock-blue-300 rounded-[26px] shadow p-6 flex flex-col justify-between h-full">
                   <h4 className="text-[20px] font-semibold text-white">
                     Ganancia del dia
                   </h4>
@@ -259,7 +259,7 @@ function Dashboard() {
         // If only one permission exists, show that content directly
         if (hasGanancia) {
           return (
-            <div className="min-h-[174px] bg-havelock-blue-300 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] h-full">
+            <div className="min-h-[174px] bg-havelock-blue-300 rounded-[26px] shadow p-6 flex flex-col justify-between h-full">
               <h4 className="text-[20px] font-semibold text-white">
                 Ganancia del dia
               </h4>
@@ -286,7 +286,7 @@ function Dashboard() {
       id: 'stock_bajo',
       permission: 'dashboard:view_productos_vendidos',
       component: (
-        <div className="min-h-[174px] bg-havelock-blue-400 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] h-full relative overflow-hidden">
+        <div className="min-h-[174px] bg-havelock-blue-400 rounded-[26px] shadow p-6 flex flex-col justify-between h-full relative overflow-hidden">
           {/* Barra indicadora superior: amarilla si hay stock bajo, verde si todo ok */}
           <div className={`absolute top-0 left-0 right-0 h-1 ${dashboardData.lowStockProducts.length > 0 ? 'bg-amber-400' : 'bg-green-400'}`} />
 
@@ -334,12 +334,12 @@ function Dashboard() {
           return (
             <FlippableCard
               frontContent={
-                <div className="h-[350px] rounded-2xl transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+                <div className="h-[350px] rounded-2xl">
                   <MonthlySalesChart data={dashboardData.monthlySales} />
                 </div>
               }
               backContent={
-                <div className="h-[350px] rounded-2xl transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+                <div className="h-[350px] rounded-2xl">
                   <SalesByUserChart data={dashboardData.salesByUser} />
                 </div>
               }
@@ -350,7 +350,7 @@ function Dashboard() {
         // If only one permission exists, show that content directly
         if (hasMensuales) {
           return (
-            <div className="h-[350px] rounded-2xl transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+            <div className="h-[350px] rounded-2xl">
               <MonthlySalesChart data={dashboardData.monthlySales} />
             </div>
           );
@@ -358,7 +358,7 @@ function Dashboard() {
 
         if (hasUsuario) {
           return (
-            <div className="h-[350px] rounded-2xl transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+            <div className="h-[350px] rounded-2xl">
               <SalesByUserChart data={dashboardData.salesByUser} />
             </div>
           );
@@ -371,7 +371,7 @@ function Dashboard() {
       id: 'productos_vendidos',
       permission: 'dashboard:view_productos_vendidos',
       component: (
-        <div className="h-[350px] rounded-2xl transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+        <div className="h-[350px] rounded-2xl">
           <BestSellersChart data={dashboardData.bestSellers} />
         </div>
       )
@@ -380,7 +380,7 @@ function Dashboard() {
       id: 'progreso_semanal',
       permission: 'dashboard:view_progreso_semanal',
       component: (
-        <div className="h-[350px] rounded-2xl transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+        <div className="h-[350px] rounded-2xl">
           <WeeklySalesProgress />
         </div>
       )
@@ -389,7 +389,7 @@ function Dashboard() {
       id: 'bitacora',
       permission: 'dashboard:view_bitacora',
       component: (
-        <div className="h-[350px] rounded-2xl transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+        <div className="h-[350px] rounded-2xl">
           <ActivityBinnacle />
         </div>
       )
@@ -407,7 +407,7 @@ function Dashboard() {
 
   return (
     <div className="p-6 min-h-screen bg-havelock-blue-50">
-      <h1 className="text-5xl font-bold text-gray-800 mb-8 ml-4">Dashboard</h1>
+      <h1 className="text-3xl font-bold text-gray-900 mb-6">Dashboard</h1>
 
       {/* Mensaje para usuarios sin permisos */}
       {!hasAnyDashboardPermission && (

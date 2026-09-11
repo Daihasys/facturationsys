@@ -3,7 +3,9 @@ import { ArrowUpRight, RefreshCw, Search } from 'lucide-react';
 import Modal from '../../modals/Modal';
 import { useAuth } from '../../../context/AuthContext';
 
-const DollarDisplay = ({ compact = false }) => {
+// `onRateChange` avisa a la pantalla que lo contiene cuando la tasa cambia, para
+// que el carrito de ventas recalcule sin esperar a una recarga.
+const DollarDisplay = ({ compact = false, onRateChange }) => {
   const { token } = useAuth();
   const [price, setPrice] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -13,6 +15,9 @@ const DollarDisplay = ({ compact = false }) => {
   const [refreshing, setRefreshing] = useState(false);
   const [successMessage, setSuccessMessage] = useState(null);
   const [searchDate, setSearchDate] = useState('');
+  const [tasaManual, setTasaManual] = useState('');
+  const [guardandoManual, setGuardandoManual] = useState(false);
+  const [errorManual, setErrorManual] = useState(null);
 
   useEffect(() => {
     // Sin sesion no hay nada que pedir, pero hay que salir del estado de carga.
@@ -105,6 +110,49 @@ const DollarDisplay = ({ compact = false }) => {
       console.error('Error loading history:', error);
       setHistory([]);
       return [];
+    }
+  };
+
+  /**
+   * Registra una tasa tecleada por el usuario.
+   *
+   * Va marcada con `origen: 'manual'` para que el servidor la guarde siempre,
+   * aunque coincida con la vigente: es una decisión explícita del negocio y
+   * debe quedar en el historial y en la bitácora.
+   */
+  const handleGuardarTasaManual = async () => {
+    const valor = Number(String(tasaManual).replace(',', '.'));
+
+    if (!Number.isFinite(valor) || valor <= 0) {
+      setErrorManual('Escribe una tasa mayor que cero.');
+      return;
+    }
+
+    setGuardandoManual(true);
+    setErrorManual(null);
+    try {
+      const response = await fetch('http://localhost:4000/api/dollar-history', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'x-auth-token': token },
+        body: JSON.stringify({ rate: valor, origen: 'manual' }),
+      });
+      const data = await response.json();
+
+      if (!response.ok) {
+        setErrorManual(data.message || data.error || 'No se pudo registrar la tasa.');
+        return;
+      }
+
+      setPrice(valor);
+      setTasaManual('');
+      setSuccessMessage('Tasa registrada. Ya puedes facturar con ella.');
+      setTimeout(() => setSuccessMessage(null), 4000);
+      await loadHistory();
+      if (onRateChange) onRateChange(valor);
+    } catch (error) {
+      setErrorManual('No se pudo conectar con el servidor.');
+    } finally {
+      setGuardandoManual(false);
     }
   };
 
@@ -281,9 +329,50 @@ const DollarDisplay = ({ compact = false }) => {
             )}
           </div>
 
+          {/* Carga manual.
+              El backend acepta `origen: 'manual'` precisamente para que un local
+              sin internet pueda seguir facturando, y la interfaz nunca lo había
+              expuesto: si fallaban las dos APIs del dólar, el negocio se
+              quedaba sin poder vender y el mensaje de error no llevaba a ningún
+              sitio donde arreglarlo. */}
+          <div className="mt-4 pt-4 border-t border-gray-200">
+            <label htmlFor="tasa-manual" className="block text-sm font-medium text-gray-700">
+              Registrar tasa manualmente
+            </label>
+            <p className="text-sm text-gray-600 mt-1">
+              Úsalo cuando no haya internet o la tasa oficial no se corresponda con la del negocio.
+            </p>
+            <div className="flex gap-2 mt-2">
+              <div className="relative flex-1">
+                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm">Bs.</span>
+                <input
+                  id="tasa-manual"
+                  type="number"
+                  step="0.0001"
+                  min="0"
+                  inputMode="decimal"
+                  value={tasaManual}
+                  onChange={(e) => { setTasaManual(e.target.value); setErrorManual(null); }}
+                  placeholder="832,4883"
+                  className="w-full pl-10 pr-3 py-2 border border-havelock-blue-100 rounded-lg tabular-nums focus:outline-none focus:ring-2 focus:ring-havelock-blue-200 focus:border-havelock-blue-200"
+                />
+              </div>
+              <button
+                onClick={handleGuardarTasaManual}
+                disabled={guardandoManual || !tasaManual}
+                className="bg-havelock-blue-300 text-white px-4 py-2 rounded-lg hover:bg-havelock-blue-400 transition-colors text-sm font-medium disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed"
+              >
+                {guardandoManual ? 'Guardando…' : 'Registrar'}
+              </button>
+            </div>
+            {errorManual && (
+              <p className="text-sm text-red-700 mt-2">{errorManual}</p>
+            )}
+          </div>
+
           {/* Messages */}
           {successMessage && (
-            <div className="mt-3 p-2 rounded-lg bg-green-50 text-green-700 text-xs text-center">
+            <div className="mt-3 p-2 rounded-lg bg-green-50 text-green-800 text-sm text-center">
               {successMessage}
             </div>
           )}
@@ -292,10 +381,10 @@ const DollarDisplay = ({ compact = false }) => {
             <button
               onClick={handleRefresh}
               disabled={refreshing}
-              className="bg-havelock-blue-500 text-white px-4 py-2 rounded-lg hover:bg-havelock-blue-600 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50"
+              className="bg-gray-200 text-gray-800 px-4 py-2 rounded-lg hover:bg-gray-300 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-              {refreshing ? 'Actualizando...' : 'Refrescar'}
+              {refreshing ? 'Consultando…' : 'Consultar tasa oficial'}
             </button>
 
             <button
@@ -314,7 +403,7 @@ const DollarDisplay = ({ compact = false }) => {
   return (
     <>
       <div
-        className="min-h-[174px] bg-havelock-blue-200 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] cursor-pointer relative"
+        className="min-h-[174px] bg-havelock-blue-200 rounded-[26px] shadow p-6 flex flex-col justify-between cursor-pointer relative"
         onClick={() => setIsModalOpen(true)}
       >
         <div className="flex justify-between items-start">
@@ -410,7 +499,7 @@ const DollarDisplay = ({ compact = false }) => {
           <button
             onClick={handleRefresh}
             disabled={refreshing}
-            className="bg-havelock-blue-500 text-white px-4 py-2 rounded-lg hover:bg-havelock-blue-600 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50"
+            className="bg-havelock-blue-300 text-white px-4 py-2 rounded-lg hover:bg-havelock-blue-400 transition-colors text-sm font-medium flex items-center gap-2 disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
             {refreshing ? 'Actualizando...' : 'Refrescar'}

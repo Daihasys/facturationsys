@@ -181,7 +181,7 @@ const ErrorReportModal = ({ isOpen, onClose, userId, onSuccess }) => {
                     <button
                         type="submit"
                         disabled={isSubmitting}
-                        className="px-4 py-2 rounded-md bg-havelock-blue-400 text-white hover:bg-havelock-blue-500 transition-colors font-semibold flex items-center gap-2 disabled:opacity-50"
+                        className="px-4 py-2 rounded-md bg-havelock-blue-300 text-white hover:bg-havelock-blue-400 transition-colors font-semibold flex items-center gap-2 disabled:opacity-50"
                     >
                         <Send size={18} />
                         {isSubmitting ? 'Enviando...' : 'Enviar Reporte'}

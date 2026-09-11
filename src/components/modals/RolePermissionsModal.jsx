@@ -171,7 +171,7 @@ const RolePermissionsModal = ({ isOpen, onClose, role }) => {
                     <button
                       type="button"
                       onClick={handleToggleGroup}
-                      className="text-sm text-havelock-blue-600 hover:text-havelock-blue-800 font-medium focus:outline-none"
+                      className="text-sm text-havelock-blue-300 hover:text-havelock-blue-400 font-medium focus:outline-none"
                     >
                       {allSelected ? "Deseleccionar todos" : "Seleccionar todos"}
                     </button>
@@ -192,7 +192,7 @@ const RolePermissionsModal = ({ isOpen, onClose, role }) => {
                             id={`perm-${permission.id}`}
                             checked={selectedPermissionIds.has(permission.id)}
                             onChange={() => handlePermissionChange(permission.id)}
-                            className="h-4 w-4 text-havelock-blue-600 border-gray-300 rounded focus:ring-havelock-blue-500 cursor-pointer"
+                            className="h-4 w-4 text-havelock-blue-300 border-gray-300 rounded focus:ring-havelock-blue-500 cursor-pointer"
                           />
                         </div>
                         <div className="ml-3 text-sm">
@@ -227,7 +227,7 @@ const RolePermissionsModal = ({ isOpen, onClose, role }) => {
         <button
           type="button"
           onClick={handleSavePermissions}
-          className="px-4 py-2 rounded-md bg-havelock-blue-400 text-white hover:bg-havelock-blue-500 transition-colors font-semibold"
+          className="px-4 py-2 rounded-md bg-havelock-blue-300 text-white hover:bg-havelock-blue-400 transition-colors font-semibold"
           disabled={loading}
         >
           Guardar Permisos

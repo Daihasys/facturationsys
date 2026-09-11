@@ -413,7 +413,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
         {isEditing ? (
           <button
             type="submit"
-            className="px-4 py-2 rounded-md bg-havelock-blue-400 text-white hover:bg-havelock-blue-500 transition-colors font-semibold"
+            className="px-4 py-2 rounded-md bg-havelock-blue-300 text-white hover:bg-havelock-blue-400 transition-colors font-semibold"
           >
             Guardar Cambios
           </button>
@@ -421,7 +421,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
           <button
             type="button"
             onClick={handleSave}
-            className="px-4 py-2 rounded-md bg-havelock-blue-400 text-white hover:bg-havelock-blue-500 transition-colors font-semibold"
+            className="px-4 py-2 rounded-md bg-havelock-blue-300 text-white hover:bg-havelock-blue-400 transition-colors font-semibold"
           >
             Siguiente
           </button>
@@ -503,7 +503,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
         <button
           type="button"
           onClick={handleSave}
-          className="px-4 py-2 rounded-md bg-havelock-blue-400 text-white hover:bg-havelock-blue-500 transition-colors font-semibold"
+          className="px-4 py-2 rounded-md bg-havelock-blue-300 text-white hover:bg-havelock-blue-400 transition-colors font-semibold"
         >
           Guardar Usuario
         </button>

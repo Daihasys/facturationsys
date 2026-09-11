@@ -110,7 +110,7 @@ const ActivityBinnacle = () => {
     return (
         <>
             <div
-                className="bg-white p-6 rounded-[26px] shadow w-full h-full flex flex-col cursor-pointer transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969] relative"
+                className="bg-white p-6 rounded-[26px] shadow w-full h-full flex flex-col cursor-pointer relative"
                 onClick={() => setIsModalOpen(true)}
             >
                 <div className="flex justify-between items-start mb-4">

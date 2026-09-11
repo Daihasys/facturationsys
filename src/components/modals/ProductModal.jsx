@@ -537,7 +537,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
             disabled={!!barcodeError}
             className={`px-4 py-2 rounded-md text-white font-semibold transition-colors ${barcodeError
               ? "bg-gray-400 cursor-not-allowed"
-              : "bg-havelock-blue-400 hover:bg-havelock-blue-500"
+              : "bg-havelock-blue-300 hover:bg-havelock-blue-400"
               }`}
           >
             {product ? "Actualizar" : "Guardar"}

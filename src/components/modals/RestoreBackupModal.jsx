@@ -13,7 +13,7 @@ const RestoreBackupModal = ({ isOpen, onClose, onConfirm, filename }) => {
         <p className="text-gray-600 mb-2">
           ¿Estás seguro de que deseas restaurar la base de datos usando la copia de seguridad:
         </p>
-        <p className="text-gray-800 font-semibold mb-4 bg-amber-100 px-2 py-1 rounded">
+        <p className="text-amber-900 font-semibold mb-4 bg-amber-100 px-2 py-1 rounded break-all">
           {filename}
         </p>
         <p className="text-red-600 font-bold mb-6">

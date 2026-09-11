@@ -139,13 +139,13 @@ const Offers = () => {
 
     return (
         <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen">
-            <h1 className="text-5xl font-bold text-gray-800 mb-8 ml-4">Módulo de Ofertas</h1>
-            <div className="bg-white p-4 sm:p-8 rounded-xl shadow-xl transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+            <h1 className="text-3xl font-bold text-gray-900 mb-6">Módulo de Ofertas</h1>
+            <div className="bg-white p-4 sm:p-8 rounded-xl shadow-xl">
                 <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center mb-6">
                     <h2 className="text-3xl font-bold text-havelock-blue-400 mb-4 sm:mb-0">Gestión de Ofertas</h2>
                     <div className="flex flex-col sm:flex-row items-center gap-4 w-full sm:w-auto">
                         <div className="relative w-full sm:w-64">
-                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-havelock-400" size={20} />
+                            <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-havelock-blue-200" size={20} />
                             <input
                                 type="text"
                                 placeholder="Buscar por producto..."
@@ -169,19 +169,19 @@ const Offers = () => {
                     <table className="min-w-full divide-y divide-havelock-blue-200">
                         <thead>
                             <tr>
-                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-left text-xs font-semibold text-havelock-blue-600 uppercase rounded-tl-lg">
+                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-left text-xs font-semibold text-havelock-blue-300 uppercase rounded-tl-lg">
                                     Producto
                                 </th>
-                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-xs font-semibold text-havelock-blue-600 uppercase">
+                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-xs font-semibold text-havelock-blue-300 uppercase">
                                     Precio
                                 </th>
-                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-xs font-semibold text-havelock-blue-600 uppercase">
+                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-xs font-semibold text-havelock-blue-300 uppercase">
                                     Vigencia
                                 </th>
-                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-xs font-semibold text-havelock-blue-600 uppercase">
+                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-xs font-semibold text-havelock-blue-300 uppercase">
                                     Estado
                                 </th>
-                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-xs font-semibold text-havelock-blue-600 uppercase rounded-tr-lg">
+                                <th className="py-3 px-4 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-xs font-semibold text-havelock-blue-300 uppercase rounded-tr-lg">
                                     Acciones
                                 </th>
                             </tr>
@@ -485,7 +485,7 @@ const OfferModal = ({ isOpen, onClose, onSave, offer, products }) => {
                     </button>
                     <button
                         type="submit"
-                        className="px-4 py-2 rounded-lg bg-havelock-blue-400 text-white hover:bg-havelock-blue-500"
+                        className="px-4 py-2 rounded-lg bg-havelock-blue-300 text-white hover:bg-havelock-blue-400"
                     >
                         {offer ? 'Guardar Cambios' : 'Crear Oferta'}
                     </button>

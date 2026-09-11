@@ -11,7 +11,7 @@ const AccessDeniedModal = ({ isOpen, onClose, message = "No tiene permiso para a
         <p className="text-sm text-gray-500">Por favor, contacte a su administrador si cree que esto es un error.</p>
         <button
           onClick={onClose}
-          className="mt-6 px-4 py-2 bg-havelock-blue-500 text-white rounded-lg hover:bg-havelock-blue-600 transition-colors"
+          className="mt-6 px-4 py-2 bg-havelock-blue-300 text-white rounded-lg hover:bg-havelock-blue-400 transition-colors"
         >
           Entendido
         </button>

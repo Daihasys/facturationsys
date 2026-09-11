@@ -45,7 +45,7 @@ const ConfirmDeleteModal = ({
                 <div className="p-6">
                     {/* Warning Banner (if provided) */}
                     {warningText && (
-                        <div className="mb-4 bg-yellow-50 border-l-4 border-yellow-400 p-4 rounded">
+                        <div className="mb-4 bg-yellow-50 border border-yellow-300 p-4 rounded-lg">
                             <div className="flex items-start">
                                 <AlertTriangle className="text-yellow-600 mr-2 flex-shrink-0 mt-0.5" size={18} />
                                 <div>

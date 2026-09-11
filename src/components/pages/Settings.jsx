@@ -115,11 +115,11 @@ function Settings() {
 
     return (
         <div className="p-6 min-h-screen bg-havelock-blue-50">
-            <h1 className="text-5xl font-bold text-gray-800 mb-8 ml-4">Configuraciones</h1>
+            <h1 className="text-3xl font-bold text-gray-900 mb-6">Configuraciones</h1>
 
             <div className="max-w-4xl mx-auto space-y-4">
                 {/* Change Password Card */}
-                <div className="bg-white rounded-[26px] shadow-lg p-6 transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+                <div className="bg-white rounded-[26px] shadow-lg p-6">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-4">
                             <div className="bg-havelock-blue-100 p-3 rounded-full">
@@ -132,7 +132,7 @@ function Settings() {
                         </div>
                         <button
                             onClick={() => setShowPasswordModal(true)}
-                            className="px-6 py-3 bg-havelock-blue-500 text-white rounded-lg font-medium hover:bg-havelock-blue-600 transition-colors duration-200 shadow-md hover:shadow-lg"
+                            className="px-6 py-3 bg-havelock-blue-300 text-white rounded-lg font-medium hover:bg-havelock-blue-400 transition-colors duration-200 shadow-md hover:shadow-lg"
                         >
                             Cambiar
                         </button>
@@ -140,7 +140,7 @@ function Settings() {
                 </div>
 
                 {/* Security Questions Card */}
-                <div className="bg-white rounded-[26px] shadow-lg p-6 transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+                <div className="bg-white rounded-[26px] shadow-lg p-6">
                     <div className="flex items-center justify-between">
                         <div className="flex items-center space-x-4">
                             <div className="bg-havelock-blue-100 p-3 rounded-full">
@@ -153,7 +153,7 @@ function Settings() {
                         </div>
                         <button
                             onClick={() => setShowQuestionsModal(true)}
-                            className="px-6 py-3 bg-havelock-blue-500 text-white rounded-lg font-medium hover:bg-havelock-blue-600 transition-colors duration-200 shadow-md hover:shadow-lg"
+                            className="px-6 py-3 bg-havelock-blue-300 text-white rounded-lg font-medium hover:bg-havelock-blue-400 transition-colors duration-200 shadow-md hover:shadow-lg"
                         >
                             Editar
                         </button>
@@ -162,7 +162,7 @@ function Settings() {
 
                 {/* Automatic Backups Card - Only visible if user has permission */}
                 {hasBackupConfigPermission && (
-                    <div className="bg-white rounded-[26px] shadow-lg p-6 transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+                    <div className="bg-white rounded-[26px] shadow-lg p-6">
                         <div className="flex items-center space-x-4 mb-6">
                             <div className="bg-havelock-blue-100 p-3 rounded-full">
                                 <HardDrive className="w-6 h-6 text-havelock-blue-500" />
@@ -255,7 +255,7 @@ function Settings() {
                             <div className="pt-2">
                                 <button
                                     onClick={handleSaveBackupConfig}
-                                    className="w-full px-6 py-3 bg-havelock-blue-500 text-white rounded-lg font-medium hover:bg-havelock-blue-600 transition-colors duration-200 shadow-md hover:shadow-lg flex items-center justify-center space-x-2"
+                                    className="w-full px-6 py-3 bg-havelock-blue-300 text-white rounded-lg font-medium hover:bg-havelock-blue-400 transition-colors duration-200 shadow-md hover:shadow-lg flex items-center justify-center space-x-2"
                                 >
                                     <Save className="w-5 h-5" />
                                     <span>Guardar Configuración</span>

@@ -218,7 +218,7 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
               </div> */}
               <div className="flex justify-between items-center pt-2">
                 <span className="text-lg font-bold text-gray-800">Total:</span>
-                <span className="text-xl font-bold text-havelock-blue-600">
+                <span className="text-xl font-bold text-havelock-blue-300">
                   ${saleDetails.saleInfo?.total_usd?.toFixed(2) || (calculateSubtotal() + calculateIVA()).toFixed(2)}
                 </span>
               </div>

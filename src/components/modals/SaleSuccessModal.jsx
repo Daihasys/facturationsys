@@ -1,7 +1,16 @@
 import React from 'react';
 import { CheckCircle, Printer, ArrowRight } from 'lucide-react';
 import Modal from './Modal';
+import { formatUsd, formatBs, formatTasa, usdABs } from '../../utils/formatters';
 
+/**
+ * Confirmación de venta.
+ *
+ * El dato dominante es el monto en BOLÍVARES, porque es el que el cajero va a
+ * pronunciar y cobrar. Antes este modal solo mostraba el total en dólares: en
+ * el instante del cobro, con el cliente delante, la aplicación le quitaba al
+ * cajero la única cifra que necesitaba y le dejaba una que no iba a usar.
+ */
 function SaleSuccessModal({ isOpen, onClose, saleData, onPrintTicket }) {
     if (!saleData) return null;
 
@@ -11,41 +20,52 @@ function SaleSuccessModal({ isOpen, onClose, saleData, onPrintTicket }) {
         }
     };
 
+    const totalBs = usdABs(saleData.total, saleData.tasa_aplicada);
+    const tasa = formatTasa(saleData.tasa_aplicada);
+
     return (
         <Modal isOpen={isOpen} onClose={onClose}>
             <div className="p-8 text-center">
-                {/* Success Icon */}
-                <div className="flex justify-center mb-6">
-                    <div className="rounded-full bg-green-100 p-4">
-                        <CheckCircle size={64} className="text-green-600" />
+                <div className="flex justify-center mb-5">
+                    <div className="rounded-full bg-green-100 p-3">
+                        <CheckCircle size={40} className="text-green-700" />
                     </div>
                 </div>
 
-                {/* Success Message */}
-                <h2 className="text-3xl font-bold text-gray-800 mb-3">
-                    ¡Venta Exitosa!
+                <h2 className="text-2xl font-bold text-gray-900">
+                    Venta registrada
                 </h2>
-                <p className="text-gray-600 mb-2">
-                    La venta ha sido registrada correctamente
+                <p className="text-gray-600 mt-1">
+                    Factura <span className="font-semibold text-gray-800">#{saleData.saleId}</span>
                 </p>
 
-                {/* Sale Information */}
-                <div className="bg-havelock-blue-50 rounded-xl p-4 mb-6 mt-6">
-                    <div className="flex justify-between items-center mb-2">
-                        <span className="text-gray-600 font-medium">Factura:</span>
-                        <span className="text-xl font-bold text-havelock-blue-600">#{saleData.saleId}</span>
-                    </div>
-                    <div className="flex justify-between items-center">
-                        <span className="text-gray-600 font-medium">Total:</span>
-                        <span className="text-2xl font-bold text-gray-800">${saleData.total?.toFixed(2) || '0.00'}</span>
-                    </div>
+                {/* Cobrar: el bloque existe para responder "¿cuánto le digo al cliente?" */}
+                <div className="bg-havelock-blue-50 rounded-xl px-5 py-6 mt-6 text-left">
+                    <p className="text-sm font-semibold uppercase tracking-wide text-havelock-blue-300">
+                        Cobrar
+                    </p>
+                    {totalBs !== null ? (
+                        <>
+                            <p className="text-4xl font-bold text-gray-900 tabular-nums leading-tight mt-1">
+                                {formatBs(totalBs)}
+                            </p>
+                            <p className="text-base text-gray-600 tabular-nums mt-2">
+                                {formatUsd(saleData.total)}
+                                {tasa && <span className="text-gray-500"> · {tasa}</span>}
+                            </p>
+                        </>
+                    ) : (
+                        <p className="text-4xl font-bold text-gray-900 tabular-nums leading-tight mt-1">
+                            {formatUsd(saleData.total)}
+                        </p>
+                    )}
                 </div>
 
                 {/* Action Buttons */}
                 <div className="flex flex-col sm:flex-row gap-3 mt-6">
                     <button
                         onClick={handlePrint}
-                        className="flex-1 flex items-center justify-center gap-2 bg-havelock-blue-400 text-white px-6 py-3 rounded-full hover:bg-havelock-blue-500 transition-all duration-300 font-semibold shadow-md hover:shadow-lg"
+                        className="flex-1 flex items-center justify-center gap-2 bg-havelock-blue-300 text-white px-6 py-3 rounded-full hover:bg-havelock-blue-400 transition-all duration-300 font-semibold shadow-md hover:shadow-lg"
                     >
                         <Printer size={20} />
                         Imprimir Ticket

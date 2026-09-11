@@ -204,10 +204,10 @@ function UpdateSecurityQuestionsModal({ onClose }) {
                         <form onSubmit={handleVerifyPassword} className="space-y-4">
                             <div className="bg-havelock-blue-50 border border-havelock-blue-200 rounded-lg p-4 mb-4">
                                 <div className="flex items-start space-x-3">
-                                    <ShieldCheck className="w-5 h-5 text-havelock-blue-600 mt-0.5" />
+                                    <ShieldCheck className="w-5 h-5 text-havelock-blue-300 mt-0.5" />
                                     <div>
-                                        <p className="text-sm font-medium text-havelock-blue-900">Verificación de Seguridad</p>
-                                        <p className="text-sm text-havelock-blue-700 mt-1">
+                                        <p className="text-sm font-medium text-havelock-blue-400">Verificación de Seguridad</p>
+                                        <p className="text-sm text-havelock-blue-400 mt-1">
                                             Por tu seguridad, primero debes ingresar tu contraseña actual para actualizar tus preguntas de seguridad.
                                         </p>
                                     </div>
@@ -260,7 +260,7 @@ function UpdateSecurityQuestionsModal({ onClose }) {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="flex-1 px-4 py-2 bg-havelock-blue-500 text-white rounded-lg hover:bg-havelock-blue-600 transition-colors font-medium disabled:bg-gray-300 disabled:cursor-not-allowed"
+                                    className="flex-1 px-4 py-2 bg-havelock-blue-300 text-white rounded-lg hover:bg-havelock-blue-400 transition-colors font-medium disabled:bg-gray-300 disabled:cursor-not-allowed"
                                     disabled={isLoading}
                                 >
                                     {isLoading ? 'Verificando...' : 'Continuar'}
@@ -329,7 +329,7 @@ function UpdateSecurityQuestionsModal({ onClose }) {
                                 </button>
                                 <button
                                     type="submit"
-                                    className="flex-1 px-4 py-2 bg-havelock-blue-500 text-white rounded-lg hover:bg-havelock-blue-600 transition-colors font-medium disabled:bg-gray-300 disabled:cursor-not-allowed"
+                                    className="flex-1 px-4 py-2 bg-havelock-blue-300 text-white rounded-lg hover:bg-havelock-blue-400 transition-colors font-medium disabled:bg-gray-300 disabled:cursor-not-allowed"
                                     disabled={isLoading}
                                 >
                                     {isLoading ? 'Guardando...' : 'Guardar Cambios'}

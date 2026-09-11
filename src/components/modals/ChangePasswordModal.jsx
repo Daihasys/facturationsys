@@ -208,7 +208,7 @@ function ChangePasswordModal({ onClose }) {
                         </button>
                         <button
                             type="submit"
-                            className="flex-1 px-4 py-2 bg-havelock-blue-500 text-white rounded-lg hover:bg-havelock-blue-600 transition-colors font-medium disabled:bg-gray-300 disabled:cursor-not-allowed"
+                            className="flex-1 px-4 py-2 bg-havelock-blue-300 text-white rounded-lg hover:bg-havelock-blue-400 transition-colors font-medium disabled:bg-gray-300 disabled:cursor-not-allowed"
                             disabled={isLoading}
                         >
                             {isLoading ? 'Cambiando...' : 'Cambiar Contraseña'}

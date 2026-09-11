@@ -64,7 +64,7 @@ const Reports = () => {
   return (
     <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen">
       <div className="no-print">
-        <h1 className="text-5xl font-bold text-gray-800 mb-8 ml-4">Módulo de Reportes</h1>
+        <h1 className="text-3xl font-bold text-gray-900 mb-6">Módulo de Reportes</h1>
         <div className="mb-8 flex flex-wrap gap-4">
           <ReportTabButton text="Historial de Ventas" isActive={activeReport === 'salesHistory'} onClick={() => setActiveReport('salesHistory')} />
           {/* <ReportTabButton text="Rendimiento por Categoría" isActive={activeReport === 'categoryPerformance'} onClick={() => setActiveReport('categoryPerformance')} /> */}
@@ -72,7 +72,7 @@ const Reports = () => {
           <ReportTabButton text="Tickets de Productos" isActive={activeReport === 'productTickets'} onClick={() => setActiveReport('productTickets')} />
         </div>
       </div>
-      <div className="bg-white p-6 rounded-[26px] shadow-lg transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+      <div className="bg-white p-6 rounded-[26px] shadow-lg">
         {renderReport()}
       </div>
       <SuccessModal isOpen={successModalOpen} onClose={() => setSuccessModalOpen(false)} message={modalMessage} />
@@ -834,7 +834,7 @@ const ProductListReport = ({ products, loading, showSuccessModal }) => {
                 <td className="py-2 px-2 text-gray-600 text-sm">{p.id}</td>
                 <td className="py-2 px-3 font-medium text-gray-700 text-sm max-w-[150px] truncate">{p.name}</td>
                 <td className="py-2 px-3 text-gray-600 text-sm hidden lg:table-cell max-w-[200px] truncate">{p.descripcion || 'Sin descripción'}</td>
-                <td className="py-2 px-2 text-gray-600"><span className="px-1.5 py-0.5 bg-havelock-blue-100 text-havelock-blue-700 rounded-full text-xs font-semibold whitespace-nowrap">{p.categoria || 'Sin categoría'}</span></td>
+                <td className="py-2 px-2 text-gray-600"><span className="px-1.5 py-0.5 bg-havelock-blue-100 text-havelock-blue-400 rounded-full text-xs font-semibold whitespace-nowrap">{p.categoria || 'Sin categoría'}</span></td>
                 <td className="py-2 px-3 text-gray-600 text-sm">${(p.precio_costo || 0).toFixed(2)}</td>
                 <td className="py-2 px-3 text-gray-600 font-semibold text-sm">${(p.precio_venta || p.price || 0).toFixed(2)}</td>
                 <td className="py-2 px-2 text-gray-600 text-sm text-center">{p.sold}</td>

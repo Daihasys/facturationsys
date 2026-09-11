@@ -58,14 +58,14 @@ function DailySalesCard() {
 
     if (loading) {
         return (
-            <div className="min-h-[174px] bg-gradient-to-br from-havelock-blue-400 to-havelock-blue-500 rounded-[26px] shadow p-6 flex items-center justify-center transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+            <div className="min-h-[174px] bg-gradient-to-br from-havelock-blue-400 to-havelock-blue-500 rounded-[26px] shadow p-6 flex items-center justify-center">
                 <p className="text-white">Cargando...</p>
             </div>
         );
     }
 
     return (
-        <div className="h-full min-h-[174px] max-h-[174px] bg-gradient-to-br from-havelock-blue-400 to-havelock-blue-500 rounded-[26px] shadow p-6 flex flex-col justify-between transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+        <div className="h-full min-h-[174px] max-h-[174px] bg-gradient-to-br from-havelock-blue-400 to-havelock-blue-500 rounded-[26px] shadow p-6 flex flex-col justify-between">
             <div className="flex items-center justify-between">
                 <h4 className="text-[20px] font-semibold text-white">
                     Mis Ventas del Día

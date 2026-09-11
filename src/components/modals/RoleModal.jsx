@@ -89,7 +89,7 @@ const RoleModal = ({ isOpen, onClose, onSave, role = null }) => {
           </button>
           <button
             type="submit"
-            className="px-4 py-2 rounded-md bg-havelock-blue-400 text-white hover:bg-havelock-blue-500 transition-colors font-semibold"
+            className="px-4 py-2 rounded-md bg-havelock-blue-300 text-white hover:bg-havelock-blue-400 transition-colors font-semibold"
           >
             {role ? 'Actualizar' : 'Guardar'}
           </button>

@@ -20,6 +20,12 @@
         ],
         "createdAt": "2026-09-10T23:19:42.383Z",
         "reason": "Claude: no es una interfaz, es un ticket termico de 80mm impreso en impresora POS. La fuente se elige por que el driver termico la renderice de forma fiable y legible a ese tamano, no por personalidad de marca."
+      },
+      {
+        "rule": "border-accent-on-rounded",
+        "value": "border-b-2",
+        "createdAt": "2026-09-11T22:53:42.098Z",
+        "reason": "Claude: falso positivo geometrico en las 14 apariciones. Todas son celdas <th> con border-b-2 (borde inferior, separador cabecera/cuerpo) donde rounded-tl-lg/tr-lg solo afecta a las esquinas SUPERIORES de la primera y ultima celda. Borde y radio estan en ejes opuestos del mismo elemento: no hay choque. No existe ninguna tarjeta redondeada con borde de acento en el proyecto."
       }
     ]
   }

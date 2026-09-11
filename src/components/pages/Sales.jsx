@@ -5,6 +5,7 @@ import { useDebounce } from '../../hooks/useDebounce';
 import SaleSuccessModal from '../modals/SaleSuccessModal';
 import ErrorModal from '../modals/ErrorModal';
 import { printThermalTicket } from '../../utils/printThermalTicket';
+import { formatUsd, formatBs, formatTasa, usdABs } from '../../utils/formatters';
 import { useAuth } from '../../context/AuthContext';
 import DollarDisplay from '../dashboard/cards/DollarDisplay';
 
@@ -174,7 +175,9 @@ function Sales() {
       // El mensaje de stock ya detalla que producto falta y cuanto hay, asi que
       // se muestra tal cual en lugar de un aviso generico.
       if (error.code === 'SIN_TASA_DE_CAMBIO') {
-        setErrorMessage('No hay tasa de cambio registrada. Actualizala antes de facturar.');
+        // El mensaje ahora nombra el sitio exacto donde resolverlo. Antes decía
+        // "actualízala" sin que existiera ninguna pantalla para hacerlo.
+        setErrorMessage('No hay tasa de cambio registrada. Pulsa la tasa del dólar arriba a la derecha y regístrala para poder facturar.');
       } else {
         setErrorMessage(error.message || 'Error al procesar la venta');
       }
@@ -208,6 +211,7 @@ function Sales() {
   const subtotal = cart.reduce((acc, item) => acc + item.price * item.quantity, 0);
   const tax = subtotal * alicuotaIva;
   const total = subtotal + tax;
+  const totalBs = usdABs(total, exchangeRate);
 
   return (
     <div className="p-6 min-h-screen" onClick={() => barcodeInputRef.current && barcodeInputRef.current.focus()}>
@@ -220,14 +224,14 @@ function Sales() {
         style={{ position: 'absolute', left: '-9999px' }}
       />
       <div className="flex justify-between items-center mb-8 ml-4">
-        <h1 className="text-5xl font-bold text-gray-800">Módulo de Ventas</h1>
+        <h1 className="text-3xl font-bold text-gray-900">Módulo de Ventas</h1>
         <div className="w-72" onClick={(e) => e.stopPropagation()}>
-          <DollarDisplay compact />
+          <DollarDisplay compact onRateChange={(tasa) => setExchangeRate(tasa)} />
         </div>
       </div>
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left Column: Product List */}
-        <div className="lg:col-span-2 bg-white p-8 rounded-3xl shadow-lg flex flex-col h-[86vh] transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+        <div className="lg:col-span-2 bg-white p-8 rounded-3xl shadow-lg flex flex-col h-[86vh]">
           <div className="relative mb-4" onClick={(e) => e.stopPropagation()}>
             <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-havelock-blue-400" />
             <input
@@ -269,16 +273,16 @@ function Sales() {
                     </div>
                     {product.tiene_oferta ? (
                       <div className="mb-3">
-                        <span className="text-gray-400 text-xs line-through mr-2">${product.precio_venta.toFixed(2)}</span>
-                        <span className="text-green-600 text-sm font-bold">${product.precio_oferta?.toFixed(2)}</span>
+                        <span className="text-gray-500 text-xs line-through mr-2 tabular-nums">{formatUsd(product.precio_venta)}</span>
+                        <span className="text-green-700 text-sm font-bold tabular-nums">{formatUsd(product.precio_oferta)}</span>
                         <span className="ml-2 bg-red-500 text-white text-xs px-1 py-0.5 rounded">OFERTA</span>
                       </div>
                     ) : (
-                      <p className="text-gray-500 text-xs mb-3">${product.precio_venta.toFixed(2)}</p>
+                      <p className="text-gray-600 text-sm mb-3 tabular-nums">{formatUsd(product.precio_venta)}</p>
                     )}
                     <div className="mt-auto">
                       <div className="flex items-center justify-center space-x-2">
-                        <button onClick={() => decrementQuantity(product)} className="bg-havelock-blue-400 text-white rounded-full w-7 h-7 flex items-center justify-center hover:bg-havelock-blue-500 transition-colors">
+                        <button onClick={() => decrementQuantity(product)} className="bg-havelock-blue-300 text-white rounded-full w-7 h-7 flex items-center justify-center hover:bg-havelock-blue-400 transition-colors">
                           <Minus size={16} />
                         </button>
                         <input
@@ -293,7 +297,7 @@ function Sales() {
                             disabled={cartQuantity >= product.stock}
                             className={`rounded-full w-7 h-7 flex items-center justify-center transition-colors ${cartQuantity >= product.stock
                               ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                              : 'bg-havelock-blue-400 text-white hover:bg-havelock-blue-500'
+                              : 'bg-havelock-blue-300 text-white hover:bg-havelock-blue-400'
                               }`}>
                             <Plus size={16} />
                           </button>
@@ -311,7 +315,7 @@ function Sales() {
         </div>
 
         {/* Right Column: Cart */}
-        <div className="bg-white p-8 rounded-3xl shadow-lg flex flex-col h-[86vh] transition-all duration-300 hover:shadow-[0px_0px_18px_0px_#696969]">
+        <div className="bg-white p-8 rounded-3xl shadow-lg flex flex-col h-[86vh]">
           <h2 className="text-2xl font-bold mb-6 text-gray-800">Carrito de Compras</h2>
           <div className="flex-grow overflow-y-auto mb-6 pr-2">
             {cart.length === 0 ? (
@@ -324,7 +328,7 @@ function Sales() {
                 <div key={item.id} className="flex justify-between items-center mb-3">
                   <div>
                     <h4 className="font-semibold text-sm">{item.name}</h4>
-                    <p className="text-xs text-gray-500">${item.price.toFixed(2)} x {item.quantity}</p>
+                    <p className="text-sm text-gray-600 tabular-nums">{formatUsd(item.price)} × {item.quantity}</p>
                   </div>
                   <button onClick={() => removeFromCart(item.id)} className="text-red-500 hover:text-red-700 transition-colors">
                     <Trash2 size={18} />
@@ -340,37 +344,48 @@ function Sales() {
               <>
                 <div className="flex justify-between text-sm mb-2">
                   <span className="text-gray-600">Subtotal</span>
-                  <span>${subtotal.toFixed(2)}</span>
+                  <span className="tabular-nums">{formatUsd(subtotal)}</span>
                 </div>
                 <div className="flex justify-between text-sm mb-2">
                   <span className="text-gray-600">IVA ({(alicuotaIva * 100).toFixed(0)}%)</span>
-                  <span>${tax.toFixed(2)}</span>
+                  <span className="tabular-nums">{formatUsd(tax)}</span>
                 </div>
                 <div className="border-t my-4"></div>
               </>
             )}
-            <div className="space-y-1">
-              <div className="flex justify-between font-bold text-lg">
-                <span>Total <span className="text-xs font-normal text-gray-500">USD</span></span>
-                <span>${total.toFixed(2)}</span>
-              </div>
-              {exchangeRate && (
-                <div className="flex justify-between text-sm text-gray-600">
-                  <span>Total <span className="text-xs">Bs.</span></span>
-                  <span className="font-semibold text-gray-800">
-                    Bs. {(total * exchangeRate).toFixed(2)}
-                  </span>
-                </div>
-              )}
-              {!exchangeRate && (
-                <div className="flex justify-between text-xs text-amber-600">
-                  <span>Total en Bs.</span>
-                  <span>Sin tasa registrada</span>
-                </div>
+            {/* La jerarquía sigue a la moneda que se cobra: bolívares grande,
+                dólares como referencia. Antes estaba al revés y el cajero leía
+                en 14px el único número que iba a pronunciar. */}
+            <div>
+              {totalBs !== null ? (
+                <>
+                  <div className="flex justify-between items-baseline">
+                    <span className="font-semibold text-gray-700">Total</span>
+                    <span className="text-2xl font-bold text-gray-900 tabular-nums">{formatBs(totalBs)}</span>
+                  </div>
+                  <div className="flex justify-between items-baseline mt-1">
+                    <span className="text-sm text-gray-500">{formatTasa(exchangeRate)}</span>
+                    <span className="text-sm text-gray-600 tabular-nums">{formatUsd(total)}</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="flex justify-between items-baseline">
+                    <span className="font-semibold text-gray-700">Total</span>
+                    <span className="text-2xl font-bold text-gray-900 tabular-nums">{formatUsd(total)}</span>
+                  </div>
+                  <p className="text-sm text-amber-700 mt-1">
+                    Sin tasa registrada: no se puede facturar.
+                  </p>
+                </>
               )}
             </div>
-            <button onClick={handleProcessSale} className="w-full bg-havelock-blue-400 text-white py-3 rounded-full mt-6 hover:bg-havelock-blue-500 transition-colors text-lg font-semibold">
-              Procesar Venta
+            <button
+              onClick={handleProcessSale}
+              disabled={cart.length === 0}
+              className="w-full bg-havelock-blue-300 text-white py-3 rounded-full mt-6 hover:bg-havelock-blue-400 transition-colors text-lg font-semibold disabled:bg-gray-200 disabled:text-gray-500 disabled:cursor-not-allowed"
+            >
+              Cobrar
             </button>
           </div>
         </div>

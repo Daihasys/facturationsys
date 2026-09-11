@@ -131,7 +131,7 @@ const Login = () => {
             <div className="text-sm">
               <Link
                 to="/password-recovery"
-                className="font-medium text-havelock-blue-500 hover:text-havelock-blue-600 transition-all duration-200"
+                className="font-medium text-havelock-blue-500 hover:text-havelock-blue-300 transition-all duration-200"
               >
                 ¿Olvidaste tu contraseña?
               </Link>
@@ -140,7 +140,7 @@ const Login = () => {
           <div>
             <button
               type="submit"
-              className="flex justify-center w-full px-4 py-3 text-lg font-medium text-white bg-havelock-blue-500 border border-transparent rounded-md shadow-lg hover:bg-havelock-blue-600 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-havelock-blue-500 transition-all duration-200"
+              className="flex justify-center w-full px-4 py-3 text-lg font-medium text-white bg-havelock-blue-300 border border-transparent rounded-md shadow-lg hover:bg-havelock-blue-400 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-havelock-blue-500 transition-all duration-200"
             >
               Iniciar Sesión
             </button>

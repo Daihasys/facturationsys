@@ -71,7 +71,7 @@ function WeeklySalesProgress() {
     return (
         <div className="bg-white p-6 rounded-[26px] shadow w-full h-full">
             <div className="flex items-center justify-between mb-4">
-                <h3 className="text-[20px] font-semibold text-havelock-blue-900">
+                <h3 className="text-[20px] font-semibold text-havelock-blue-400">
                     Mi Progreso Semanal
                 </h3>
                 <TrendingUp className="w-6 h-6 text-havelock-blue-500" />
@@ -81,11 +81,11 @@ function WeeklySalesProgress() {
             <div className="grid grid-cols-2 gap-4 mb-4">
                 <div className="bg-havelock-blue-50 p-3 rounded-lg">
                     <p className="text-xs text-gray-600">Ventas Totales</p>
-                    <p className="text-2xl font-bold text-havelock-blue-700">{totalVentas}</p>
+                    <p className="text-2xl font-bold text-havelock-blue-400">{totalVentas}</p>
                 </div>
                 <div className="bg-havelock-blue-50 p-3 rounded-lg">
                     <p className="text-xs text-gray-600">Monto Total</p>
-                    <p className="text-2xl font-bold text-havelock-blue-700">${totalMonto.toFixed(2)}</p>
+                    <p className="text-2xl font-bold text-havelock-blue-400">${totalMonto.toFixed(2)}</p>
                 </div>
             </div>
 

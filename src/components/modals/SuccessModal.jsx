@@ -23,7 +23,7 @@ function SuccessModal({ isOpen, onClose, message }) {
         <p className="text-gray-600 mb-6">{message}</p>
         <button
           onClick={onClose}
-          className="bg-havelock-blue-400 text-white px-6 py-2 rounded-full hover:bg-havelock-blue-500 transition-colors font-semibold"
+          className="bg-havelock-blue-300 text-white px-6 py-2 rounded-full hover:bg-havelock-blue-400 transition-colors font-semibold"
         >
           Aceptar
         </button>

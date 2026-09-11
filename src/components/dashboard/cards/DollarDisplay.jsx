@@ -1,8 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { ArrowUpRight, RefreshCw, Search } from 'lucide-react';
 import Modal from '../../modals/Modal';
+import { useAuth } from '../../../context/AuthContext';
 
 const DollarDisplay = ({ compact = false }) => {
+  const { token } = useAuth();
   const [price, setPrice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -13,6 +15,8 @@ const DollarDisplay = ({ compact = false }) => {
   const [searchDate, setSearchDate] = useState('');
 
   useEffect(() => {
+    if (!token) return;
+
     const fetchDollarPrice = async () => {
       const primaryApiUrl = 'https://ve.dolarapi.com/v1/dolares/oficial';
       const fallbackApiUrl = 'https://api.dolarvzla.com/public/exchange-rate';
@@ -52,7 +56,7 @@ const DollarDisplay = ({ compact = false }) => {
 
     fetchDollarPrice();
     loadHistory();
-  }, []);
+  }, [token]);
 
   const saveToHistory = async (rate) => {
     try {
@@ -60,6 +64,7 @@ const DollarDisplay = ({ compact = false }) => {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'x-auth-token': token
         },
         body: JSON.stringify({ rate: Number(rate) }),
       });
@@ -82,7 +87,11 @@ const DollarDisplay = ({ compact = false }) => {
 
   const loadHistory = async () => {
     try {
-      const response = await fetch('http://localhost:4000/api/dollar-history');
+      const response = await fetch('http://localhost:4000/api/dollar-history', {
+        headers: {
+          'x-auth-token': token
+        }
+      });
       if (response.ok) {
         const data = await response.json();
         setHistory(data);

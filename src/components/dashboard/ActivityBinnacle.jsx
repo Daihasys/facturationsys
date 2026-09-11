@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { User, Tag, ShoppingCart, FileText, Trash2, AlertCircle, Database, Settings, ArrowUpRight } from 'lucide-react';
 import Modal from '../modals/Modal';
+import { useAuth } from '../../context/AuthContext';
 
 const ActivityBinnacle = () => {
     const [activities, setActivities] = useState([]);
@@ -9,14 +10,16 @@ const ActivityBinnacle = () => {
     const [isModalOpen, setIsModalOpen] = useState(false);
     const [filterUser, setFilterUser] = useState('');
     const [filterDate, setFilterDate] = useState('');
+    const { token } = useAuth();
 
     useEffect(() => {
+        if (!token) return;
         fetchActivities();
 
         // Refresh every minute
         const interval = setInterval(() => fetchActivities(), 60000);
         return () => clearInterval(interval);
-    }, []);
+    }, [token]);
 
     const fetchActivities = async (user = '', date = '') => {
         try {
@@ -29,7 +32,11 @@ const ActivityBinnacle = () => {
                 url += `?${params.toString()}`;
             }
 
-            const response = await fetch(url);
+            const response = await fetch(url, {
+              headers: {
+                'x-auth-token': token
+              }
+            });
             if (!response.ok) {
                 throw new Error('Error fetching audit log');
             }

@@ -15,6 +15,7 @@ const sqlite3 = require("sqlite3").verbose();
 const cors = require("cors");
 const path = require("path");
 const fs = require("fs");
+const crypto = require("crypto");
 const bcrypt = require("bcrypt");
 const saltRounds = 10;
 const { notifyManualErrorReport, notifyAutomaticError } = require('./utils/telegram');
@@ -27,6 +28,63 @@ const port = 4000;
 // Middleware
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
+
+// ============ AUTH MIDDLEWARE ============
+// Almacén en memoria de sesiones activas { token: { userId, username, createdAt } }
+const activeSessions = new Map();
+
+// Helper: generar token de sesión
+function generateSessionToken() {
+  return crypto.randomBytes(32).toString('hex');
+}
+
+// Helper: crear sesión
+function createSession(userId, username) {
+  const token = generateSessionToken();
+  activeSessions.set(token, { userId, username, createdAt: Date.now() });
+  return token;
+}
+
+// Helper: destruir sesión
+function destroySession(token) {
+  activeSessions.delete(token);
+}
+
+// Helper: validar sesión y obtener datos del usuario
+function getSessionUser(token) {
+  return activeSessions.get(token) || null;
+}
+
+// Middleware de autenticación: protege rutas /api/* excepto /api/auth/*
+function authMiddleware(req, res, next) {
+  // Rutas públicas (login, logout, recover password, security questions)
+  if (req.path.startsWith('/api/auth/')) {
+    return next();
+  }
+
+  // Rutas de archivos estáticos y webpack
+  if (!req.path.startsWith('/api/')) {
+    return next();
+  }
+
+  const token = req.headers['x-auth-token'];
+  if (!token) {
+    return res.status(401).json({ error: "Token de autenticación requerido." });
+  }
+
+  const session = getSessionUser(token);
+  if (!session) {
+    return res.status(401).json({ error: "Sesión inválida o expirada." });
+  }
+
+  // Adjuntar datos de sesión al request para uso en los endpoints
+  req.userId = session.userId;
+  req.username = session.username;
+  req.authToken = token;
+  next();
+}
+
+app.use(authMiddleware);
 
 // --- Database Connection ---
 let db; // Use let to allow reopening
@@ -239,6 +297,17 @@ function initializeDatabase() {
         observacion TEXT,
         fecha DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (producto_id) REFERENCES productos(id),
+        FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
+      )
+    `);
+
+    // Tabla de sesiones activas
+    db.run(`
+      CREATE TABLE IF NOT EXISTS sessions (
+        token TEXT PRIMARY KEY,
+        usuario_id INTEGER NOT NULL,
+        username TEXT NOT NULL,
+        created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY (usuario_id) REFERENCES usuarios(id)
       )
     `);
@@ -545,6 +614,9 @@ app.post("/api/auth/login", (req, res) => {
 
         const permissionNames = permissions.map(p => p.name);
 
+        // Generar token de sesión
+        const token = createSession(user.id, user.nombre_usuario);
+
         res.json({
           message: "Inicio de sesión exitoso.",
           userId: user.id,
@@ -552,6 +624,7 @@ app.post("/api/auth/login", (req, res) => {
           username: user.nombre_usuario,
           role: user.role || 'Sin rol',
           permissions: permissionNames,
+          token: token, // ← Ahora devuelve el token
         });
         createAuditLog(user.id, "Inicio de Sesión", { username: user.nombre_usuario });
       });
@@ -563,8 +636,17 @@ app.post("/api/auth/login", (req, res) => {
 
 
 app.post("/api/auth/logout", (req, res) => {
+  const token = req.headers['x-auth-token'];
   const { userId, username } = req.body;
-  if (userId) {
+
+  // Invalidar sesión si hay token
+  if (token) {
+    const session = getSessionUser(token);
+    if (session) {
+      destroySession(token);
+      createAuditLog(session.userId, "Cierre de Sesión", { username: session.username || "Desconocido" });
+    }
+  } else if (userId) {
     createAuditLog(userId, "Cierre de Sesión", { username: username || "Desconocido" });
   }
   res.json({ message: "Sesión cerrada exitosamente." });

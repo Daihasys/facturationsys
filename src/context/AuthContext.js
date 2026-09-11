@@ -8,6 +8,7 @@ export const AuthProvider = ({ children }) => {
   const [user, setUser] = useState(null);
   const [userPermissions, setUserPermissions] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [authToken, setAuthTokenState] = useState(null);
 
   useEffect(() => {
     const storedUser = localStorage.getItem('authUser');
@@ -17,6 +18,11 @@ export const AuthProvider = ({ children }) => {
       if (!parsedUser.id && parsedUser.userId) {
         parsedUser.id = parsedUser.userId;
         localStorage.setItem('authUser', JSON.stringify(parsedUser));
+      }
+      // Restaurar token de sesión si existe
+      if (parsedUser.token) {
+        setAuthToken(parsedUser.token);
+        setAuthTokenState(parsedUser.token);
       }
       setUser(parsedUser);
       setIsAuthenticated(true);
@@ -58,6 +64,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('authUser', JSON.stringify(normalizedUser));
     if (userData.token) {
       setAuthToken(userData.token);
+      setAuthTokenState(userData.token);
     }
     setUser(normalizedUser);
     setIsAuthenticated(true);
@@ -79,6 +86,7 @@ export const AuthProvider = ({ children }) => {
       console.error('Error logging out:', error);
     } finally {
       setAuthToken(null);
+      setAuthTokenState(null);
       localStorage.removeItem('authUser');
       localStorage.removeItem('userPermissions');
       setUser(null);
@@ -100,6 +108,7 @@ export const AuthProvider = ({ children }) => {
     userPermissions,
     hasPermission,
     refreshPermissions,
+    token: authToken,  // Expose auth token for components using raw fetch
   };
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

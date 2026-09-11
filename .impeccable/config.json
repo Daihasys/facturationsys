@@ -11,6 +11,15 @@
         ],
         "createdAt": "2026-09-10T22:52:49.194Z",
         "reason": "Claude: falso positivo geometrico. Cabecera de tabla con border-b-2 (borde inferior) y rounded-tl-lg/tr-lg (esquinas superiores) - no se tocan, no hay choque. Patron del sistema de diseno, presente en 9 paginas; lineas preexistentes que no edite."
+      },
+      {
+        "rule": "overused-font",
+        "value": "arial",
+        "files": [
+          "src/utils/printThermalTicket.js"
+        ],
+        "createdAt": "2026-09-10T23:19:42.383Z",
+        "reason": "Claude: no es una interfaz, es un ticket termico de 80mm impreso en impresora POS. La fuente se elige por que el driver termico la renderice de forma fiable y legible a ese tamano, no por personalidad de marca."
       }
     ]
   }

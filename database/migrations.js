@@ -357,6 +357,47 @@ const migraciones = [
       `);
     },
   },
+
+  {
+    version: 4,
+    nombre: 'control de inventario',
+    async up(run, get, all) {
+      // El sistema no llevaba existencias: se podia vender indefinidamente un
+      // producto agotado y nada lo descontaba.
+
+      // `stock` puede existir ya segun de donde venga la base: las
+      // instalaciones que vienen de la rama `inv` la traen.
+      const columnas = await all(`PRAGMA table_info(productos)`);
+      if (!columnas.some((c) => c.name === 'stock')) {
+        await run(`ALTER TABLE productos ADD COLUMN stock INTEGER NOT NULL DEFAULT 0`);
+      }
+
+      // Libro de movimientos: cada entrada, salida, venta, anulacion o ajuste
+      // deja rastro con el stock antes y despues, para poder auditar un
+      // descuadre de inventario en lugar de adivinarlo.
+      await run(`
+        CREATE TABLE IF NOT EXISTS movimientos_stock (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          producto_id INTEGER NOT NULL,
+          tipo TEXT NOT NULL CHECK(tipo IN ('entrada', 'salida', 'ajuste', 'venta', 'anulacion')),
+          cantidad INTEGER NOT NULL,
+          stock_anterior INTEGER NOT NULL,
+          stock_nuevo INTEGER NOT NULL,
+          usuario_id INTEGER,
+          referencia_tipo TEXT,
+          referencia_id INTEGER,
+          observacion TEXT,
+          fecha DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+          FOREIGN KEY (producto_id) REFERENCES productos(id) ON DELETE CASCADE,
+          FOREIGN KEY (usuario_id) REFERENCES usuarios(id) ON DELETE SET NULL
+        )
+      `);
+
+      await run(`CREATE INDEX IF NOT EXISTS idx_movimientos_producto ON movimientos_stock(producto_id)`);
+      await run(`CREATE INDEX IF NOT EXISTS idx_movimientos_fecha ON movimientos_stock(fecha)`);
+      await run(`CREATE INDEX IF NOT EXISTS idx_movimientos_referencia ON movimientos_stock(referencia_tipo, referencia_id)`);
+    },
+  },
 ];
 
 /**

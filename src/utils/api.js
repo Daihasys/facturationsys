@@ -71,8 +71,13 @@ export function installApiInterceptor() {
 
     const token = leerToken();
     const cabeceras = new Headers(opciones.headers || {});
+    const yaTraeToken = cabeceras.get('x-auth-token');
 
-    if (token) {
+    if (yaTraeToken && yaTraeToken !== 'undefined' && yaTraeToken !== 'null') {
+      // La petición viene de `apiClient`, que ya puso el token. El interceptor
+      // no la toca: si la sobrescribiera y aquí no hubiera token guardado,
+      // borraría una cabecera perfectamente válida.
+    } else if (token) {
       cabeceras.set('x-auth-token', token);
     } else {
       // Varias pantallas envían 'x-auth-token: undefined' porque destructuran un

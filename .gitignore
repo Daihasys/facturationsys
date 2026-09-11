@@ -36,6 +36,7 @@ Thumbs.db
 
 # Documentation/Notes
 GEMINI.md
+roadmap.md
 *.md.bak
 
 # Cache de la herramienta de diseño (la configuración sí se versiona)

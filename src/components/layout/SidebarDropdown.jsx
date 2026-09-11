@@ -21,9 +21,9 @@ export function SidebarDropdown({ icon, text, children, active, requiredPermissi
         onClick={() => setIsOpen(!isOpen)}
         className={`
           relative flex items-center py-2 my-1
-          font-medium rounded-md cursor-pointer
-          transition-colors group
-          ${active ? "bg-havelock-blue-500 text-white shadow-md" : "hover:bg-havelock-blue-300 text-havelock-blue-50 hover:text-white"}
+          font-medium rounded-lg cursor-pointer
+          transition-all duration-200 ease-in-out group
+          ${active ? "bg-havelock-blue-500 text-white shadow-md" : "hover:bg-havelock-blue-300 text-havelock-blue-50 hover:text-white active:scale-95"}
           ${expanded ? "px-3" : "justify-center"}
         `}
       >

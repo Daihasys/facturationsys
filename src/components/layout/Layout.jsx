@@ -23,7 +23,7 @@ function Layout() {
   const isUsersActive = () => location.pathname.startsWith('/users') || location.pathname.startsWith('/roles');
 
   return (
-    <div className="flex min-h-screen bg-havelock-blue-50">
+    <div className="flex h-screen overflow-hidden bg-havelock-blue-50">
       <Sidebar>
         <SidebarItem
           icon={<LayoutDashboard size={20} />}
@@ -125,7 +125,7 @@ function Layout() {
         />
       </Sidebar>
 
-      <main className="flex-1">
+      <main className="flex-1 overflow-y-auto">
         <Outlet />
       </main>
     </div>

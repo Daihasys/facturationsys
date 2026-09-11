@@ -716,7 +716,7 @@ app.post("/api/auth/recover-password", async (req, res) => {
 
 // Products
 app.get("/api/products", requireAuth, requirePermission("products:read"), (req, res) => {
-  const sql = `SELECT id, nombre as name, descripcion as description, precio_costo, precio_venta, barcode, categoria, image_url FROM productos ORDER BY id DESC`;
+  const sql = `SELECT id, nombre as name, descripcion as description, precio_costo, precio_venta, barcode, categoria, image_url, stock FROM productos ORDER BY id DESC`;
   db.all(sql, [], (err, rows) => {
     if (err) {
       res.status(500).json({ error: "Error al obtener los products." });
@@ -737,29 +737,131 @@ app.get("/api/products/check-barcode/:barcode", requireAuth, requirePermission("
   });
 });
 
-app.post("/api/products", requireAuth, requirePermission("products:create"), (req, res) => {
-  const { nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url } = req.body;
-  const sql = `INSERT INTO productos (nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url) VALUES (?, ?, ?, ?, ?, ?, ?)`;
-  db.run(sql, [nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url], function (err) {
-    if (err) {
-      console.error("Error al guardar el producto:", err.message);
-      return res.status(500).json({ error: "Error al guardar el producto.", details: err.message });
+app.post("/api/products", requireAuth, requirePermission("products:create"), async (req, res) => {
+  const { nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url, stock } = req.body;
+  const stockInicial = Number.isFinite(Number(stock)) ? Math.max(0, parseInt(stock, 10) || 0) : 0;
+
+  try {
+    const resultado = await dbRun(
+      `INSERT INTO productos (nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url, stock)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url, stockInicial]
+    );
+
+    // El stock inicial también deja rastro, para que el libro de movimientos
+    // explique cada unidad desde el principio.
+    if (stockInicial > 0) {
+      await dbRun(
+        `INSERT INTO movimientos_stock
+           (producto_id, tipo, cantidad, stock_anterior, stock_nuevo, usuario_id,
+            referencia_tipo, referencia_id, observacion)
+         VALUES (?, 'entrada', ?, 0, ?, ?, 'producto', ?, 'Stock inicial')`,
+        [resultado.lastID, stockInicial, stockInicial, req.user.id, resultado.lastID]
+      );
     }
-    res.status(201).json({ message: "Producto agregado exitosamente.", productId: this.lastID });
-    createAuditLog(req.user.id, "Producto Creado", { newProductId: this.lastID, name: nombre });
+
+    res.status(201).json({ message: "Producto agregado exitosamente.", productId: resultado.lastID });
+    createAuditLog(req.user.id, "Producto Creado", {
+      newProductId: resultado.lastID, name: nombre, stock: stockInicial
+    });
+  } catch (err) {
+    console.error("Error al guardar el producto:", err.message);
+    res.status(500).json({ error: "Error al guardar el producto.", details: err.message });
+  }
+});
+
+app.put("/api/products/:id", requireAuth, requirePermission("products:update"), async (req, res) => {
+  const { id } = req.params;
+  const { nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url, stock } = req.body;
+
+  try {
+    const actual = await dbGet(`SELECT stock FROM productos WHERE id = ?`, [id]);
+    if (!actual) {
+      return res.status(404).json({ error: "Producto no encontrado." });
+    }
+
+    // El stock solo se toca si viene en la petición: editar el precio de un
+    // producto no debe reescribir sus existencias.
+    const ajustaStock = stock !== undefined && stock !== null && stock !== '';
+    const stockAnterior = actual.stock || 0;
+    const stockNuevo = ajustaStock ? Math.max(0, parseInt(stock, 10) || 0) : stockAnterior;
+
+    await dbRun("BEGIN IMMEDIATE");
+    try {
+      await dbRun(
+        `UPDATE productos SET nombre = ?, descripcion = ?, precio_costo = ?, precio_venta = ?,
+                              barcode = ?, categoria = ?, image_url = ?, stock = ?
+         WHERE id = ?`,
+        [nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url, stockNuevo, id]
+      );
+
+      const diferencia = stockNuevo - stockAnterior;
+      if (diferencia !== 0) {
+        await dbRun(
+          `INSERT INTO movimientos_stock
+             (producto_id, tipo, cantidad, stock_anterior, stock_nuevo, usuario_id,
+              referencia_tipo, referencia_id, observacion)
+           VALUES (?, ?, ?, ?, ?, ?, 'producto', ?, ?)`,
+          [
+            id,
+            diferencia > 0 ? 'entrada' : 'salida',
+            Math.abs(diferencia),
+            stockAnterior,
+            stockNuevo,
+            req.user.id,
+            id,
+            `Ajuste manual: ${diferencia > 0 ? '+' : ''}${diferencia} unidades`,
+          ]
+        );
+      }
+
+      await dbRun("COMMIT");
+    } catch (errorTransaccion) {
+      await dbRun("ROLLBACK").catch(() => {});
+      throw errorTransaccion;
+    }
+
+    res.json({ message: "Producto actualizado exitosamente." });
+    createAuditLog(req.user.id, "Producto Actualizado", {
+      updatedProductId: id, name: nombre,
+      ...(stockNuevo !== stockAnterior ? { stockAnterior, stockNuevo } : {})
+    });
+  } catch (err) {
+    console.error("Error al actualizar el producto:", err.message);
+    res.status(500).json({ error: "Error al actualizar el producto." });
+  }
+});
+
+// Productos con existencias bajas, para avisar de reposición.
+app.get("/api/inventory/low-stock", requireAuth, requirePermission("products:read"), (req, res) => {
+  const umbral = parseInt(req.query.threshold, 10) || 10;
+  const sql = `SELECT id, nombre as name, stock FROM productos WHERE stock <= ? AND stock > 0 ORDER BY stock ASC`;
+  db.all(sql, [umbral], (err, rows) => {
+    if (err) {
+      return res.status(500).json({ error: "Error al obtener productos con stock bajo." });
+    }
+    res.json(rows);
   });
 });
 
-app.put("/api/products/:id", requireAuth, requirePermission("products:update"), (req, res) => {
-  const { id } = req.params;
-  const { nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url } = req.body;
-  const sql = `UPDATE productos SET nombre = ?, descripcion = ?, precio_costo = ?, precio_venta = ?, barcode = ?, categoria = ?, image_url = ? WHERE id = ?`;
-  db.run(sql, [nombre, descripcion, precio_costo, precio_venta, barcode, categoria, image_url, id], function (err) {
+// Movimientos de inventario de un producto, para auditar un descuadre.
+app.get("/api/inventory/movements/:productoId", requireAuth, requirePermission("products:read"), (req, res) => {
+  const { productoId } = req.params;
+  const sql = `
+    SELECT m.id, m.tipo, m.cantidad, m.stock_anterior, m.stock_nuevo, m.fecha,
+           m.referencia_tipo, m.referencia_id, m.observacion,
+           COALESCE(u.nombre_usuario, 'Sistema') as usuario
+    FROM movimientos_stock m
+    LEFT JOIN usuarios u ON u.id = m.usuario_id
+    WHERE m.producto_id = ?
+    ORDER BY m.fecha DESC, m.id DESC
+    LIMIT 200
+  `;
+  db.all(sql, [productoId], (err, rows) => {
     if (err) {
-      return res.status(500).json({ error: "Error al actualizar el producto." });
+      return res.status(500).json({ error: "Error al obtener los movimientos de inventario." });
     }
-    res.json({ message: "Producto actualizado exitosamente." });
-    createAuditLog(req.user.id, "Producto Actualizado", { updatedProductId: id, name: nombre });
+    res.json(rows);
   });
 });
 
@@ -995,9 +1097,11 @@ app.post("/api/sales", requireAuth, requirePermission("sales:create"), async (re
     const alicuota = await leerAlicuotaIva();
     const lineas = [];
 
+    const faltantesDeStock = [];
+
     for (const [productoId, cantidad] of agrupadas) {
       const producto = await dbGet(
-        `SELECT id, nombre, descripcion, categoria, barcode, precio_venta, precio_costo
+        `SELECT id, nombre, descripcion, categoria, barcode, precio_venta, precio_costo, stock
          FROM productos WHERE id = ?`,
         [productoId]
       );
@@ -1021,6 +1125,13 @@ app.post("/api/sales", requireAuth, requirePermission("sales:create"), async (re
         [productoId]
       );
 
+      // Existencias. Se acumulan todos los faltantes en lugar de cortar en el
+      // primero, para que el cajero vea de una vez todo lo que no alcanza.
+      const disponible = producto.stock || 0;
+      if (cantidad > disponible) {
+        faltantesDeStock.push(`"${producto.nombre}": pediste ${cantidad}, hay ${disponible}`);
+      }
+
       const precioUnitario = oferta ? oferta.precio_oferta : producto.precio_venta;
       lineas.push({
         producto,
@@ -1028,6 +1139,14 @@ app.post("/api/sales", requireAuth, requirePermission("sales:create"), async (re
         precioUnitario,
         subtotal: redondearMoneda(precioUnitario * cantidad),
         enOferta: Boolean(oferta),
+      });
+    }
+
+    if (faltantesDeStock.length > 0) {
+      return res.status(400).json({
+        error: "STOCK_INSUFFICIENT",
+        message: `Stock insuficiente:\n${faltantesDeStock.join('\n')}`,
+        details: faltantesDeStock,
       });
     }
 
@@ -1073,6 +1192,40 @@ app.post("/api/sales", requireAuth, requirePermission("sales:create"), async (re
             linea.producto.precio_costo,
           ]
         );
+
+        // Descuento de existencias, dentro de la misma transacción que la
+        // factura: o se guardan las dos cosas, o no se guarda ninguna.
+        //
+        // La condición `stock >= ?` es la guarda contra carreras: si entre la
+        // comprobación de arriba y este punto otra caja se llevó las últimas
+        // unidades, el UPDATE no afecta ninguna fila y la venta se revierte
+        // entera, en lugar de dejar el stock en negativo.
+        const descuento = await dbRun(
+          `UPDATE productos SET stock = stock - ? WHERE id = ? AND stock >= ?`,
+          [linea.cantidad, linea.producto.id, linea.cantidad]
+        );
+
+        if (descuento.changes === 0) {
+          throw new Error(
+            `STOCK_AGOTADO:${linea.producto.nombre}`
+          );
+        }
+
+        const stockAnterior = linea.producto.stock || 0;
+        await dbRun(
+          `INSERT INTO movimientos_stock
+             (producto_id, tipo, cantidad, stock_anterior, stock_nuevo, usuario_id,
+              referencia_tipo, referencia_id, observacion)
+           VALUES (?, 'venta', ?, ?, ?, ?, 'factura', ?, NULL)`,
+          [
+            linea.producto.id,
+            linea.cantidad,
+            stockAnterior,
+            stockAnterior - linea.cantidad,
+            req.user.id,
+            facturaId,
+          ]
+        );
       }
 
       await dbRun("COMMIT");
@@ -1100,24 +1253,93 @@ app.post("/api/sales", requireAuth, requirePermission("sales:create"), async (re
       throw errorTransaccion;
     }
   } catch (error) {
+    // Carrera por las últimas unidades: otra caja se adelantó entre la
+    // comprobación y el descuento.
+    if (error.message && error.message.startsWith('STOCK_AGOTADO:')) {
+      const nombre = error.message.slice('STOCK_AGOTADO:'.length);
+      return res.status(409).json({
+        error: "STOCK_INSUFFICIENT",
+        message: `Otra venta se llevó las últimas unidades de "${nombre}". Revisa el carrito.`,
+      });
+    }
     console.error("Error registrando la venta:", error.message);
     res.status(500).json({ error: "Error al registrar la venta." });
   }
 });
 
-app.put("/api/sales/:id/void", requireAuth, requirePermission("sales:void"), (req, res) => {
+/**
+ * Anula una venta y devuelve la mercancía al inventario.
+ *
+ * Antes solo marcaba la factura como anulada: el stock descontado no volvía,
+ * así que cada anulación dejaba el inventario corto para siempre.
+ */
+app.put("/api/sales/:id/void", requireAuth, requirePermission("sales:void"), async (req, res) => {
   const { id } = req.params;
-  const sql = `UPDATE facturas SET estado = 'Anulada' WHERE id = ? AND estado = 'Completada'`;
-  db.run(sql, [id], function (err) {
-    if (err) {
-      return res.status(500).json({ error: "Error al anular la venta." });
+
+  try {
+    await dbRun("BEGIN IMMEDIATE");
+
+    try {
+      const anulacion = await dbRun(
+        `UPDATE facturas SET estado = 'Anulada' WHERE id = ? AND estado = 'Completada'`,
+        [id]
+      );
+
+      if (anulacion.changes === 0) {
+        await dbRun("ROLLBACK");
+        return res.status(404).json({ error: "Venta no encontrada o ya anulada." });
+      }
+
+      // Solo se reponen las líneas cuyo producto aún existe. Las de productos
+      // borrados conservan su snapshot en la factura, pero no hay inventario
+      // al que devolverlas.
+      const lineas = await dbAll(
+        `SELECT producto_id, cantidad, nombre_producto FROM factura_detalles
+         WHERE factura_id = ? AND producto_id IS NOT NULL`,
+        [id]
+      );
+
+      for (const linea of lineas) {
+        const producto = await dbGet(`SELECT stock, nombre FROM productos WHERE id = ?`, [linea.producto_id]);
+        if (!producto) continue;
+
+        await dbRun(`UPDATE productos SET stock = stock + ? WHERE id = ?`, [linea.cantidad, linea.producto_id]);
+
+        await dbRun(
+          `INSERT INTO movimientos_stock
+             (producto_id, tipo, cantidad, stock_anterior, stock_nuevo, usuario_id,
+              referencia_tipo, referencia_id, observacion)
+           VALUES (?, 'anulacion', ?, ?, ?, ?, 'factura', ?, 'Devolución por anulación de venta')`,
+          [
+            linea.producto_id,
+            linea.cantidad,
+            producto.stock || 0,
+            (producto.stock || 0) + linea.cantidad,
+            req.user.id,
+            id,
+          ]
+        );
+      }
+
+      await dbRun("COMMIT");
+
+      createAuditLog(req.user.id, "Venta Anulada", {
+        voidedSaleId: id,
+        lineasRepuestas: lineas.length,
+      });
+
+      res.json({
+        message: "Venta anulada exitosamente.",
+        stockRepuesto: lineas.length,
+      });
+    } catch (errorTransaccion) {
+      await dbRun("ROLLBACK").catch(() => {});
+      throw errorTransaccion;
     }
-    if (this.changes === 0) {
-      return res.status(404).json({ error: "Venta no encontrada o ya anulada." });
-    }
-    res.json({ message: "Venta anulada exitosamente." });
-    createAuditLog(req.user.id, "Venta Anulada", { voidedSaleId: id });
-  });
+  } catch (error) {
+    console.error("Error anulando la venta:", error.message);
+    res.status(500).json({ error: "Error al anular la venta." });
+  }
 });
 
 // Get sale ticket data with print status
@@ -1180,6 +1402,29 @@ app.get("/api/sales/:id/ticket", requireAuth, requirePermission("sales:read"), (
 });
 
 // Mark ticket as printed
+// Cabecera de una venta sin sus líneas. La usa el listado de ventas para saber
+// si el ticket ya se imprimió sin traerse la factura entera.
+app.get("/api/sales/:id/metadata", requireAuth, requirePermission("sales:read"), (req, res) => {
+  const { id } = req.params;
+  const sql = `
+    SELECT f.id, f.total_usd, f.base_imponible, f.monto_iva, f.tasa_aplicada,
+           f.estado, f.fecha_factura, f.ticket_impreso,
+           u.nombre_completo as usuario_nombre
+    FROM facturas f
+    JOIN usuarios u ON f.usuario_id = u.id
+    WHERE f.id = ?
+  `;
+  db.get(sql, [id], (err, row) => {
+    if (err) {
+      return res.status(500).json({ error: "Error al obtener los datos de la venta." });
+    }
+    if (!row) {
+      return res.status(404).json({ error: "Venta no encontrada." });
+    }
+    res.json(row);
+  });
+});
+
 app.post("/api/sales/:id/mark-printed", requireAuth, requirePermission("sales:create", "sales:reprint"), (req, res) => {
   const { id } = req.params;
 
@@ -1692,14 +1937,24 @@ app.post("/api/backups/restore", requireAuth, requirePermission("backups:restore
   });
 });
 
-// Alícuota de IVA vigente. La pantalla de ventas la usa para previsualizar el
-// desglose; el importe que vale es el que calcula el servidor al facturar.
+/**
+ * Parámetros con los que se facturará: alícuota de IVA y tasa de cambio vigente.
+ *
+ * La pantalla de ventas los usa para previsualizar el importe. Se sirven desde
+ * aquí, y no desde la API externa del dólar, para que lo que ve el cajero en
+ * pantalla sea exactamente lo que el servidor va a cobrar: si la vista previa
+ * usara una tasa distinta, el ticket saldría por otro importe.
+ */
 app.get("/api/settings/tax", requireAuth, async (req, res) => {
   try {
-    res.json({ alicuota_iva: await leerAlicuotaIva() });
+    const tasaRow = await dbGet(`SELECT tasa FROM tasas_de_cambio ORDER BY fecha_hora DESC LIMIT 1`);
+    res.json({
+      alicuota_iva: await leerAlicuotaIva(),
+      tasa: tasaRow ? tasaRow.tasa : null,
+    });
   } catch (error) {
-    console.error("Error leyendo la alícuota de IVA:", error.message);
-    res.status(500).json({ error: "Error al obtener la configuración de IVA." });
+    console.error("Error leyendo los parámetros de venta:", error.message);
+    res.status(500).json({ error: "Error al obtener la configuración de venta." });
   }
 });
 
@@ -2793,6 +3048,7 @@ app.get("/api/products/with-offers", requireAuth, requirePermission("products:re
       p.barcode, 
       p.categoria, 
       p.image_url,
+      p.stock,
       o.precio_oferta,
       o.fecha_inicio,
       o.fecha_fin,

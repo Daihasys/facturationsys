@@ -1,11 +1,31 @@
-import React, { useState, useEffect } from 'react';
-import { Edit, Trash2, Search } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Edit, Trash2, Search, Package } from 'lucide-react';
+import api from '../../utils/apiClient';
+import { useDebounce } from '../../hooks/useDebounce';
 import ProductModal from '../modals/ProductModal';
 import DeleteProductModal from '../modals/DeleteProductModal';
 import SuccessModal from '../modals/SuccessModal';
 import ErrorModal from '../modals/ErrorModal';
 import boxIcon from '../../assets/box.svg';
 import { useAuth } from '../../context/AuthContext';
+
+const StockBadge = ({ stock }) => {
+  const qty = parseInt(stock) || 0;
+  if (qty === 0) {
+    return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-red-100 text-red-700">Sin stock</span>;
+  }
+  if (qty <= 10) {
+    return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-yellow-100 text-yellow-700">{qty} uds</span>;
+  }
+  return <span className="inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700">{qty} uds</span>;
+};
+
+const StockIndicator = ({ stock }) => {
+  const qty = parseInt(stock) || 0;
+  if (qty === 0) return <span className="text-red-500 font-bold">●</span>;
+  if (qty <= 10) return <span className="text-yellow-500 font-bold">●</span>;
+  return <span className="text-green-500 font-bold">●</span>;
+};
 
 const Products = () => {
   const [searchTerm, setSearchTerm] = useState('');
@@ -20,20 +40,9 @@ const Products = () => {
   const [errorMessage, setErrorMessage] = useState('');
   const { token, hasPermission } = useAuth();
 
-  const getHeaders = () => ({
-    'Content-Type': 'application/json',
-    'x-auth-token': token,
-  });
-
   const fetchProducts = async () => {
     try {
-      const response = await fetch('http://localhost:4000/api/products', {
-        headers: getHeaders(),
-      });
-      if (!response.ok) {
-        throw new Error('No tienes permiso para ver los productos.');
-      }
-      const data = await response.json();
+      const data = await api.get('/api/products');
       setProducts(data);
     } catch (error) {
       console.error("Error al obtener los productos:", error);
@@ -46,24 +55,19 @@ const Products = () => {
     }
   }, [token]);
 
-  const filteredProducts = products.filter(product =>
-    (product.name && product.name.toLowerCase().includes(searchTerm.toLowerCase())) ||
-    (product.description && product.description.toLowerCase().includes(searchTerm.toLowerCase()))
+  const debouncedSearch = useDebounce(searchTerm, 300);
+
+  const filteredProducts = useMemo(() =>
+    products.filter(product =>
+      (product.name && product.name.toLowerCase().includes(debouncedSearch.toLowerCase())) ||
+      (product.description && product.description.toLowerCase().includes(debouncedSearch.toLowerCase()))
+    ),
+    [products, debouncedSearch]
   );
 
   const handleAddProduct = async (newProductData) => {
     try {
-      const response = await fetch('http://localhost:4000/api/products', {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify(newProductData),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || 'Error al agregar el producto');
-      }
+      const result = await api.post('/api/products', newProductData);
 
       setIsAddModalOpen(false);
       setSuccessMessage(result.message);
@@ -77,20 +81,11 @@ const Products = () => {
 
   const handleEditProduct = async (updatedProductData) => {
     try {
-      const response = await fetch(`http://localhost:4000/api/products/${selectedProduct.id}`, {
-        method: 'PUT',
-        headers: getHeaders(),
-        body: JSON.stringify(updatedProductData),
-      });
-      const result = await response.json();
-      if (response.ok) {
-        fetchProducts();
-        setIsEditModalOpen(false);
-        setSuccessMessage(result.message);
-        setIsSuccessModalOpen(true);
-      } else {
-        throw new Error(result.error || 'Error al editar el producto');
-      }
+      const result = await api.put(`/api/products/${selectedProduct.id}`, updatedProductData);
+      fetchProducts();
+      setIsEditModalOpen(false);
+      setSuccessMessage(result.message);
+      setIsSuccessModalOpen(true);
     } catch (error) {
       console.error('Error editing product:', error);
       alert(`Error: ${error.message}`);
@@ -99,29 +94,19 @@ const Products = () => {
 
   const handleDeleteProduct = async (productId) => {
     try {
-      const response = await fetch(`http://localhost:4000/api/products/${productId}`, {
-        method: 'DELETE',
-        headers: getHeaders(),
-      });
-      const result = await response.json();
+      const result = await api.del(`/api/products/${productId}`);
+      fetchProducts();
+      setIsDeleteModalOpen(false);
 
-      if (response.ok) {
-        fetchProducts();
-        setIsDeleteModalOpen(false);
-
-        // Mostrar mensaje apropiado según si tenía ventas o no
-        if (result.preservedSales && result.preservedSales > 0) {
-          setSuccessMessage(
-            `Producto eliminado exitosamente.\n${result.preservedSales} venta(s) histórica(s) preservada(s).`
-          );
-        } else {
-          setSuccessMessage(result.message || 'Producto eliminado exitosamente.');
-        }
-
-        setIsSuccessModalOpen(true);
+      if (result.preservedSales && result.preservedSales > 0) {
+        setSuccessMessage(
+          `Producto eliminado exitosamente.\n${result.preservedSales} venta(s) histórica(s) preservada(s).`
+        );
       } else {
-        throw new Error(result.error || 'Error al eliminar el producto');
+        setSuccessMessage(result.message || 'Producto eliminado exitosamente.');
       }
+
+      setIsSuccessModalOpen(true);
     } catch (error) {
       console.error('Error deleting product:', error);
       setIsDeleteModalOpen(false);
@@ -199,6 +184,9 @@ const Products = () => {
                 <th className="py-4 px-6 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-left text-sm font-semibold text-havelock-blue-600 uppercase tracking-wider">
                   Precio Venta
                 </th>
+                <th className="py-4 px-6 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-sm font-semibold text-havelock-blue-600 uppercase tracking-wider">
+                  Stock
+                </th>
                 <th className="py-4 px-6 border-b-2 border-havelock-blue-200 bg-havelock-blue-50 text-center text-sm font-semibold text-havelock-blue-600 uppercase tracking-wider rounded-tr-lg">
                   Acciones
                 </th>
@@ -219,6 +207,12 @@ const Products = () => {
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-700 font-medium">{product.name}</td>
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-500 max-w-sm">{product.description || 'N/A'}</td>
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-700">${(product.precio_venta || 0).toFixed(2)}</td>
+                  <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-center">
+                    <div className="flex items-center justify-center gap-2">
+                      <StockIndicator stock={product.stock} />
+                      <StockBadge stock={product.stock} />
+                    </div>
+                  </td>
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-center">
                     {hasPermission('products:update') && (
                       <button
@@ -241,7 +235,7 @@ const Products = () => {
               ))}
               {filteredProducts.length === 0 && (
                 <tr>
-                  <td colSpan="6" className="py-6 text-center text-gray-500 text-lg">No se encontraron productos.</td>
+                  <td colSpan="7" className="py-6 text-center text-gray-500 text-lg">No se encontraron productos.</td>
                 </tr>
               )}
             </tbody>

@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import api from '../../utils/apiClient';
 import Modal from './Modal';
 import { Loader, AlertTriangle, Printer, XCircle } from 'lucide-react';
 import { printThermalTicket } from '../../utils/printThermalTicket';
@@ -18,22 +19,12 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
     setLoading(true);
     setError(null);
     try {
-      // Fetch sale details with products
-      const detailsResponse = await fetch(`http://localhost:4000/api/sales/${saleId}`);
-      if (!detailsResponse.ok) {
-        throw new Error('Error al cargar los detalles de la venta.');
-      }
-      const detailsData = await detailsResponse.json();
+      // Fetch details + metadata en paralelo (ya no trae TODAS las ventas)
+      const [detailsData, saleInfo] = await Promise.all([
+        api.get(`/api/sales/${saleId}`),
+        api.get(`/api/sales/${saleId}/metadata`).catch(() => ({})),
+      ]);
 
-      // Fetch sale metadata (total, status, etc.)
-      const salesResponse = await fetch('http://localhost:4000/api/sales');
-      if (!salesResponse.ok) {
-        throw new Error('Error al cargar la información de la venta.');
-      }
-      const salesData = await salesResponse.json();
-      const saleInfo = salesData.find(sale => sale.id === saleId);
-
-      // Combine both data
       setSaleDetails({
         products: detailsData,
         saleInfo: saleInfo || {}
@@ -60,21 +51,14 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
         return;
       }
 
-      const response = await fetch(`http://localhost:4000/api/sales/${saleId}/ticket`);
-      if (!response.ok) {
-        throw new Error('Error al obtener los datos del ticket.');
-      }
-      const ticketData = await response.json();
+      const ticketData = await api.get(`/api/sales/${saleId}/ticket`);
 
       // Imprimir ticket
       printThermalTicket(ticketData);
 
       // Marcar como impreso si es la primera vez
       if (!ticketData.ticket_impreso) {
-        await fetch(`http://localhost:4000/api/sales/${saleId}/mark-printed`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' }
-        });
+        await api.post(`/api/sales/${saleId}/mark-printed`, {});
 
         // Refrescar detalles para actualizar estado
         fetchSaleDetails();
@@ -93,17 +77,7 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
     }
 
     try {
-      const response = await fetch(`http://localhost:4000/api/sales/${saleId}/void`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-      });
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || 'Error al anular la venta');
-      }
+      const result = await api.put(`/api/sales/${saleId}/void`, {});
 
       alert(result.message || 'Venta anulada exitosamente');
 

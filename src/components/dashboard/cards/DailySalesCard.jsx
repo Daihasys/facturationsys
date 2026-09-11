@@ -21,7 +21,7 @@ function DailySalesCard() {
 
     const fetchDailySales = async () => {
         try {
-            const response = await fetch(`http://localhost:4000/api/sales/daily/${user.userId}`, {
+            const response = await fetch(`http://localhost:4000/api/sales/daily/${user.id || user.userId}`, {
                 headers: {
                     'x-auth-token': token
                 }

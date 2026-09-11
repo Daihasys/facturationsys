@@ -1,4 +1,5 @@
 const path = require('path');
+const webpack = require('webpack');
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 
 // El modo llega por `--mode` desde los scripts de npm. `npm run dist` usa
@@ -35,6 +36,9 @@ module.exports = (env, argv) => ({
   plugins: [
     new MiniCssExtractPlugin({
       filename: 'main.css',
+    }),
+    new webpack.DefinePlugin({
+      'process.env.REACT_APP_API_URL': JSON.stringify(process.env.REACT_APP_API_URL || 'http://localhost:4000'),
     }),
   ],
   resolve: {

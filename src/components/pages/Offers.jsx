@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { Edit, Trash2, Search, Tag, Calendar, DollarSign } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Edit, Trash2, Search, Tag } from 'lucide-react';
+import api from '../../utils/apiClient';
+import { useDebounce } from '../../hooks/useDebounce';
 import SuccessModal from '../modals/SuccessModal';
 import ErrorModal from '../modals/ErrorModal';
 import Modal from '../modals/Modal';
@@ -19,19 +21,9 @@ const Offers = () => {
     const [errorMessage, setErrorMessage] = useState('');
     const { token, hasPermission } = useAuth();
 
-    const getHeaders = () => ({
-        'Content-Type': 'application/json',
-        'x-auth-token': token,
-    });
-
     const fetchOffers = async () => {
         try {
-            const response = await fetch('http://localhost:4000/api/offers', { headers: getHeaders() });
-            if (!response.ok) {
-                setOffers([]);
-                throw new Error('Error al obtener las ofertas.');
-            }
-            const data = await response.json();
+            const data = await api.get('/api/offers');
             setOffers(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error('Error fetching offers:', error);
@@ -41,11 +33,8 @@ const Offers = () => {
 
     const fetchProducts = async () => {
         try {
-            const response = await fetch('http://localhost:4000/api/products', { headers: getHeaders() });
-            if (response.ok) {
-                const data = await response.json();
-                setProducts(Array.isArray(data) ? data : []);
-            }
+            const data = await api.get('/api/products');
+            setProducts(Array.isArray(data) ? data : []);
         } catch (error) {
             console.error('Error fetching products:', error);
         }
@@ -58,26 +47,22 @@ const Offers = () => {
         }
     }, [token]);
 
-    const filteredOffers = Array.isArray(offers) ? offers.filter(offer =>
-        (offer.producto_nombre && offer.producto_nombre.toLowerCase().includes(searchTerm.toLowerCase()))
-    ) : [];
+    const debouncedSearch = useDebounce(searchTerm, 300);
+
+    const filteredOffers = useMemo(() =>
+        Array.isArray(offers) ? offers.filter(offer =>
+            (offer.producto_nombre && offer.producto_nombre.toLowerCase().includes(debouncedSearch.toLowerCase()))
+        ) : [],
+        [offers, debouncedSearch]
+    );
 
     const handleAddOffer = async (data) => {
         try {
-            const response = await fetch('http://localhost:4000/api/offers', {
-                method: 'POST',
-                headers: getHeaders(),
-                body: JSON.stringify(data),
-            });
-            const result = await response.json();
-            if (response.ok) {
-                fetchOffers();
-                setIsAddModalOpen(false);
-                setSuccessMessage(result.message);
-                setIsSuccessModalOpen(true);
-            } else {
-                throw new Error(result.error || 'Error al agregar la oferta');
-            }
+            const result = await api.post('/api/offers', data);
+            fetchOffers();
+            setIsAddModalOpen(false);
+            setSuccessMessage(result.message);
+            setIsSuccessModalOpen(true);
         } catch (error) {
             console.error('Error adding offer:', error);
             setErrorMessage(error.message);
@@ -87,20 +72,11 @@ const Offers = () => {
 
     const handleEditOffer = async (data) => {
         try {
-            const response = await fetch(`http://localhost:4000/api/offers/${selectedOffer.id}`, {
-                method: 'PUT',
-                headers: getHeaders(),
-                body: JSON.stringify(data),
-            });
-            const result = await response.json();
-            if (response.ok) {
-                fetchOffers();
-                setIsEditModalOpen(false);
-                setSuccessMessage(result.message);
-                setIsSuccessModalOpen(true);
-            } else {
-                throw new Error(result.error || 'Error al editar la oferta');
-            }
+            const result = await api.put(`/api/offers/${selectedOffer.id}`, data);
+            fetchOffers();
+            setIsEditModalOpen(false);
+            setSuccessMessage(result.message);
+            setIsSuccessModalOpen(true);
         } catch (error) {
             console.error('Error editing offer:', error);
             setErrorMessage(error.message);
@@ -110,19 +86,11 @@ const Offers = () => {
 
     const handleDeleteOffer = async (offerId) => {
         try {
-            const response = await fetch(`http://localhost:4000/api/offers/${offerId}`, {
-                method: 'DELETE',
-                headers: getHeaders(),
-            });
-            const result = await response.json();
-            if (response.ok) {
-                fetchOffers();
-                setIsDeleteModalOpen(false);
-                setSuccessMessage(result.message);
-                setIsSuccessModalOpen(true);
-            } else {
-                throw new Error(result.error || 'Error al eliminar la oferta');
-            }
+            const result = await api.del(`/api/offers/${offerId}`);
+            fetchOffers();
+            setIsDeleteModalOpen(false);
+            setSuccessMessage(result.message);
+            setIsSuccessModalOpen(true);
         } catch (error) {
             console.error('Error deleting offer:', error);
             setIsDeleteModalOpen(false);

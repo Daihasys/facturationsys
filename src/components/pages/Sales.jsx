@@ -1,5 +1,7 @@
-import React, { useState, useEffect } from 'react';
-import { Search, PlusCircle, Trash2, ShoppingCart, Plus, Minus, Package } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { Search, Trash2, ShoppingCart, Plus, Minus, Package } from 'lucide-react';
+import api from '../../utils/apiClient';
+import { useDebounce } from '../../hooks/useDebounce';
 import SaleSuccessModal from '../modals/SaleSuccessModal';
 import ErrorModal from '../modals/ErrorModal';
 import { printThermalTicket } from '../../utils/printThermalTicket';
@@ -7,9 +9,10 @@ import { useAuth } from '../../context/AuthContext';
 import DollarDisplay from '../dashboard/cards/DollarDisplay';
 
 function Sales() {
-  const { token } = useAuth();
+  const { user } = useAuth();
   const [products, setProducts] = useState([]);
   const [cart, setCart] = useState([]);
+  const [exchangeRate, setExchangeRate] = useState(null);
 
   const [searchTerm, setSearchTerm] = useState('');
   const [scannedBarcode, setScannedBarcode] = useState('');
@@ -21,42 +24,31 @@ function Sales() {
   const [isEmptyCartModalOpen, setIsEmptyCartModalOpen] = useState(false);
   const [alicuotaIva, setAlicuotaIva] = useState(0);
 
-  const getHeaders = () => ({
-    'Content-Type': 'application/json',
-    'x-auth-token': token,
-  });
-
   const fetchProducts = async () => {
     try {
-      // Use endpoint that includes offer information
-      const response = await fetch('http://localhost:4000/api/products/with-offers', {
-        headers: getHeaders()
-      });
-      if (!response.ok) {
-        throw new Error('Network response was not ok');
-      }
-      const data = await response.json();
+      const data = await api.get('/api/products/with-offers');
       setProducts(data);
     } catch (error) {
       console.error("Error al obtener los productos:", error);
     }
   };
 
-  const fetchAlicuotaIva = async () => {
+  // Alicuota y tasa salen del backend: son exactamente las que se aplicaran al
+  // facturar. Tomarlas de la API externa haria que la vista previa y el ticket
+  // no coincidieran.
+  const fetchParametrosVenta = async () => {
     try {
-      const response = await fetch('http://localhost:4000/api/settings/tax');
-      if (response.ok) {
-        const data = await response.json();
-        setAlicuotaIva(Number(data.alicuota_iva) || 0);
-      }
+      const data = await api.get('/api/settings/tax');
+      setAlicuotaIva(Number(data.alicuota_iva) || 0);
+      setExchangeRate(data.tasa ? Number(data.tasa) : null);
     } catch (error) {
-      console.error('Error al obtener la alícuota de IVA:', error);
+      console.error('Error al obtener los parametros de venta:', error);
     }
   };
 
   useEffect(() => {
     fetchProducts();
-    fetchAlicuotaIva();
+    fetchParametrosVenta();
     if (barcodeInputRef.current) {
       barcodeInputRef.current.focus();
     }
@@ -113,6 +105,9 @@ function Sales() {
 
   const incrementQuantity = (product) => {
     const existingItem = cart.find(item => item.id === product.id);
+    const currentQty = existingItem ? existingItem.quantity : 0;
+    // Don't add if already at or above stock limit
+    if (currentQty >= (product.stock || 0)) return;
     const effectivePrice = getEffectivePrice(product);
     if (existingItem) {
       setCart(cart.map(item =>
@@ -158,19 +153,7 @@ function Sales() {
     };
 
     try {
-      const response = await fetch('http://localhost:4000/api/sales', {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify(saleDataToSubmit),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        // El backend devuelve `message` legible y `error` como código
-        // (SIN_TASA_DE_CAMBIO, PRODUCTO_NO_ENCONTRADO...).
-        throw new Error(result.message || result.error || 'Error al procesar la venta');
-      }
+      const result = await api.post('/api/sales', saleDataToSubmit);
 
       // El importe que se muestra y se imprime es el que confirmó el servidor,
       // no el que había calculado esta pantalla.
@@ -184,23 +167,24 @@ function Sales() {
       });
       setIsSuccessModalOpen(true);
       setCart([]);
-      // Optionally, refresh products to update stock, once that's implemented
-      // fetchProducts(); 
+      // Refresh products to update stock
+      fetchProducts();
     } catch (error) {
-      console.error("Error en handleProcessSale:", error);
-      alert(`Error: ${error.message}`);
+      // `apiClient` deja el texto legible en `message` y el codigo en `code`.
+      // El mensaje de stock ya detalla que producto falta y cuanto hay, asi que
+      // se muestra tal cual en lugar de un aviso generico.
+      if (error.code === 'SIN_TASA_DE_CAMBIO') {
+        setErrorMessage('No hay tasa de cambio registrada. Actualizala antes de facturar.');
+      } else {
+        setErrorMessage(error.message || 'Error al procesar la venta');
+      }
+      setIsErrorModalOpen(true);
     }
   };
 
   const handlePrintTicket = async (saleId) => {
     try {
-      const response = await fetch(`http://localhost:4000/api/sales/${saleId}/ticket`, {
-        headers: getHeaders()
-      });
-      if (!response.ok) {
-        throw new Error('Error al obtener los datos del ticket.');
-      }
-      const ticketData = await response.json();
+      const ticketData = await api.get(`/api/sales/${saleId}/ticket`);
       printThermalTicket(ticketData);
     } catch (error) {
       console.error('Error printing ticket:', error);
@@ -208,9 +192,14 @@ function Sales() {
     }
   };
 
-  const filteredProducts = products.filter(product =>
-    product.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    (product.barcode && product.barcode.toLowerCase().includes(searchTerm.toLowerCase()))
+  const debouncedSearch = useDebounce(searchTerm, 300);
+
+  const filteredProducts = useMemo(() =>
+    products.filter(product =>
+      product.name.toLowerCase().includes(debouncedSearch.toLowerCase()) ||
+      (product.barcode && product.barcode.toLowerCase().includes(debouncedSearch.toLowerCase()))
+    ),
+    [products, debouncedSearch]
   );
 
   // Previsualización del importe. La cifra que se registra y se cobra es la que
@@ -272,7 +261,12 @@ function Sales() {
                         <Package size={48} className="text-white" />
                       )}
                     </div>
-                    <h3 className="font-semibold text-sm mb-1">{product.name}</h3>
+                    <div className="flex items-center justify-between mb-1">
+                      <h3 className="font-semibold text-sm">{product.name}</h3>
+                      <span className={`text-xs ${(product.stock || 0) === 0 ? 'text-red-500 font-bold' : (product.stock || 0) <= 10 ? 'text-yellow-600 font-bold' : 'text-gray-400'}`}>
+                        {(product.stock || 0) === 0 ? 'Agotado' : `${product.stock} uds`}
+                      </span>
+                    </div>
                     {product.tiene_oferta ? (
                       <div className="mb-3">
                         <span className="text-gray-400 text-xs line-through mr-2">${product.precio_venta.toFixed(2)}</span>
@@ -293,9 +287,20 @@ function Sales() {
                           onChange={(e) => handleQuantityChange(product, e.target.value)}
                           className="w-10 text-center bg-transparent font-semibold text-gray-700"
                         />
-                        <button onClick={() => incrementQuantity(product)} className="bg-havelock-blue-400 text-white rounded-full w-7 h-7 flex items-center justify-center hover:bg-havelock-blue-500 transition-colors">
-                          <Plus size={16} />
-                        </button>
+                        {product.stock > 0 ? (
+                        <>
+                          <button onClick={() => incrementQuantity(product)}
+                            disabled={cartQuantity >= product.stock}
+                            className={`rounded-full w-7 h-7 flex items-center justify-center transition-colors ${cartQuantity >= product.stock
+                              ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                              : 'bg-havelock-blue-400 text-white hover:bg-havelock-blue-500'
+                              }`}>
+                            <Plus size={16} />
+                          </button>
+                        </>
+                      ) : (
+                        <span className="text-red-500 text-xs font-bold">Agotado</span>
+                      )}
                       </div>
                     </div>
                   </div>
@@ -330,7 +335,7 @@ function Sales() {
           </div>
           <div className="mt-auto">
             {/* El desglose estaba oculto mientras el IVA se cobraba igual: el
-                cliente pagaba un 16% que no veía en ninguna parte. */}
+                cliente pagaba un 16% que no veia en ninguna parte. */}
             {alicuotaIva > 0 && (
               <>
                 <div className="flex justify-between text-sm mb-2">
@@ -344,9 +349,25 @@ function Sales() {
                 <div className="border-t my-4"></div>
               </>
             )}
-            <div className="flex justify-between font-bold text-lg">
-              <span>Total</span>
-              <span>${total.toFixed(2)}</span>
+            <div className="space-y-1">
+              <div className="flex justify-between font-bold text-lg">
+                <span>Total <span className="text-xs font-normal text-gray-500">USD</span></span>
+                <span>${total.toFixed(2)}</span>
+              </div>
+              {exchangeRate && (
+                <div className="flex justify-between text-sm text-gray-600">
+                  <span>Total <span className="text-xs">Bs.</span></span>
+                  <span className="font-semibold text-gray-800">
+                    Bs. {(total * exchangeRate).toFixed(2)}
+                  </span>
+                </div>
+              )}
+              {!exchangeRate && (
+                <div className="flex justify-between text-xs text-amber-600">
+                  <span>Total en Bs.</span>
+                  <span>Sin tasa registrada</span>
+                </div>
+              )}
             </div>
             <button onClick={handleProcessSale} className="w-full bg-havelock-blue-400 text-white py-3 rounded-full mt-6 hover:bg-havelock-blue-500 transition-colors text-lg font-semibold">
               Procesar Venta

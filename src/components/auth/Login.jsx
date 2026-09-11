@@ -1,6 +1,8 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
+import api from '../../utils/apiClient';
+import config from '../../config';
 import { useAuth } from '../../context/AuthContext';
 import { validate, isNotEmpty, minLength } from '../../utils/validators';
 import { errorMessages } from '../../utils/validationMessages';
@@ -37,25 +39,13 @@ const Login = () => {
     }
 
     try {
-      const response = await fetch("http://localhost:4000/api/auth/login", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({ username, password }),
-      });
-
-      const data = await response.json();
-
-      if (response.ok) {
-        login(data); // Call login from context
-      } else {
-        // El backend devuelve `message` legible y `error` como código
-        // (DEMASIADOS_INTENTOS, SIN_PERMISO...). Se muestra el legible.
-        setError(data.message || data.error || `Error ${response.status}`);
-      }
+      // Se usa el cliente centralizado: pone el token y normaliza los errores.
+      // handleResponse lanza con `message` legible (p. ej. el aviso de
+      // demasiados intentos), no con el codigo interno.
+      const data = await api.post(config.endpoints.LOGIN, { username, password });
+      login(data);
     } catch (err) {
-      setError("No se pudo conectar con el servidor.");
+      setError(err.message || "No se pudo conectar con el servidor.");
       console.error(err);
     }
   };

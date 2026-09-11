@@ -22,6 +22,7 @@ const ErrorReportModal = ({ isOpen, onClose, userId, onSuccess }) => {
         accion: '',
         descripcion: ''
     });
+    const [errorEnvio, setErrorEnvio] = useState(null);
     const [errors, setErrors] = useState({});
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -48,7 +49,7 @@ const ErrorReportModal = ({ isOpen, onClose, userId, onSuccess }) => {
 
         // Validate userId
         if (!userId) {
-            alert('Error: No se pudo identificar el usuario. Por favor, cierra sesión e inicia de nuevo.');
+            setErrorEnvio('No se pudo identificar tu usuario. Cierra sesión e inicia de nuevo.');
             return;
         }
 
@@ -81,7 +82,7 @@ const ErrorReportModal = ({ isOpen, onClose, userId, onSuccess }) => {
             }
             onClose();
         } catch (error) {
-            alert(`Error: ${error.message}`);
+            setErrorEnvio(error.message || 'No se pudo enviar el reporte.');
         } finally {
             setIsSubmitting(false);
         }
@@ -115,6 +116,11 @@ const ErrorReportModal = ({ isOpen, onClose, userId, onSuccess }) => {
             </p>
 
             <form onSubmit={handleSubmit} noValidate>
+                {errorEnvio && (
+                    <div role="alert" className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-red-800">
+                        {errorEnvio}
+                    </div>
+                )}
                 {/* Módulo */}
                 <div className="mb-4">
                     <label htmlFor="modulo" className="block text-sm font-medium text-gray-700">
@@ -132,7 +138,7 @@ const ErrorReportModal = ({ isOpen, onClose, userId, onSuccess }) => {
                             <option key={mod} value={mod}>{mod}</option>
                         ))}
                     </select>
-                    {errors.modulo && <p className="text-red-500 text-xs mt-1">{errors.modulo}</p>}
+                    {errors.modulo && <p className="text-red-600 text-xs mt-1">{errors.modulo}</p>}
                 </div>
 
                 {/* Acción */}
@@ -149,7 +155,7 @@ const ErrorReportModal = ({ isOpen, onClose, userId, onSuccess }) => {
                         placeholder="Ej: Estaba intentando agregar un nuevo producto..."
                         className={getInputClass('accion')}
                     />
-                    {errors.accion && <p className="text-red-500 text-xs mt-1">{errors.accion}</p>}
+                    {errors.accion && <p className="text-red-600 text-xs mt-1">{errors.accion}</p>}
                 </div>
 
                 {/* Descripción */}
@@ -166,7 +172,7 @@ const ErrorReportModal = ({ isOpen, onClose, userId, onSuccess }) => {
                         placeholder="Ej: La pantalla se quedó en blanco y no me dejó continuar..."
                         className={getInputClass('descripcion')}
                     />
-                    {errors.descripcion && <p className="text-red-500 text-xs mt-1">{errors.descripcion}</p>}
+                    {errors.descripcion && <p className="text-red-600 text-xs mt-1">{errors.descripcion}</p>}
                 </div>
 
                 {/* Buttons */}

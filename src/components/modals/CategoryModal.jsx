@@ -88,7 +88,7 @@ const CategoryModal = ({ isOpen, onClose, onSave, category = null }) => {
             placeholder="Ej: Electrónica"
             className={getInputClass('name')}
           />
-          {errors.name && <p className="text-red-500 text-xs mt-1">{errors.name}</p>}
+          {errors.name && <p className="text-red-600 text-xs mt-1">{errors.name}</p>}
         </div>
         <div className="mb-6">
           <label htmlFor="description" className="block text-sm font-medium text-gray-700">Descripción (Opcional)</label>

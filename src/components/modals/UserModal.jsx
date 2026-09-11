@@ -282,7 +282,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
           className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-havelock-blue-400 focus:border-havelock-blue-400 sm:text-sm"
         />
         {errors.nombre_completo && (
-          <p className="text-red-500 text-xs mt-1">{errors.nombre_completo}</p>
+          <p className="text-red-600 text-xs mt-1">{errors.nombre_completo}</p>
         )}
       </div>
       <div className="mb-4">
@@ -302,7 +302,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
           className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-havelock-blue-400 focus:border-havelock-blue-400 sm:text-sm"
         />
         {errors.nombre_usuario && (
-          <p className="text-red-500 text-xs mt-1">{errors.nombre_usuario}</p>
+          <p className="text-red-600 text-xs mt-1">{errors.nombre_usuario}</p>
         )}
       </div>
       <div className="mb-4">
@@ -325,7 +325,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
           className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-havelock-blue-400 focus:border-havelock-blue-400 sm:text-sm"
         />
         {errors.cedula && (
-          <p className="text-red-500 text-xs mt-1">{errors.cedula}</p>
+          <p className="text-red-600 text-xs mt-1">{errors.cedula}</p>
         )}
       </div>
       <div className="mb-4">
@@ -345,7 +345,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
           className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-havelock-blue-400 focus:border-havelock-blue-400 sm:text-sm"
         />
         {errors.telefono && (
-          <p className="text-red-500 text-xs mt-1">{errors.telefono}</p>
+          <p className="text-red-600 text-xs mt-1">{errors.telefono}</p>
         )}
       </div>
       <div className="mb-4">
@@ -365,7 +365,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
           className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-havelock-blue-400 focus:border-havelock-blue-400 sm:text-sm"
         />
         {errors.password && (
-          <p className="text-red-500 text-xs mt-1">{errors.password}</p>
+          <p className="text-red-600 text-xs mt-1">{errors.password}</p>
         )}
       </div>
       <div className="mb-6">
@@ -396,11 +396,11 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
           )}
         </select>
         {errors.role && (
-          <p className="text-red-500 text-xs mt-1">{errors.role}</p>
+          <p className="text-red-600 text-xs mt-1">{errors.role}</p>
         )}
       </div>
       {errors.form && (
-        <p className="text-red-500 text-sm mb-4">{errors.form}</p>
+        <p className="text-red-600 text-sm mb-4">{errors.form}</p>
       )}
       <div className="flex justify-end space-x-3">
         <button
@@ -490,7 +490,7 @@ const UserModal = ({ isOpen, onClose, onSave, user }) => {
         ))}
       </div>
       {errors.form && (
-        <p className="text-red-500 text-sm mt-4">{errors.form}</p>
+        <p className="text-red-600 text-sm mt-4">{errors.form}</p>
       )}
       <div className="flex justify-end space-x-3 mt-8">
         <button

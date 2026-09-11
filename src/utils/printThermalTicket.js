@@ -25,9 +25,10 @@ export const printThermalTicket = async (ticketData) => {
 
     if (!Number.isFinite(bolivarConversionRate) || bolivarConversionRate <= 0) {
       // Solo puede ocurrir con facturas anteriores a la migración que además no
-      // tuvieran importe. Se avisa en lugar de imprimir cifras inventadas.
-      alert('Esta factura no tiene tasa de cambio registrada, así que no se puede imprimir el ticket en bolívares.');
-      return;
+      // tuvieran importe. Se lanza en vez de avisar aquí: esta utilidad no tiene
+      // contexto de interfaz, y la pantalla que la llama sí sabe mostrar el
+      // modal del sistema en lugar de un diálogo nativo del navegador.
+      throw new Error('Esta factura no tiene tasa de cambio registrada, así que no se puede imprimir el ticket en bolívares.');
     }
 
     // Desglose fiscal tal como se guardó en la venta. Antes las líneas sumaban
@@ -55,8 +56,7 @@ export const printThermalTicket = async (ticketData) => {
     const printWindow = window.open('', '_blank', 'width=290,scrollbars=yes');
 
     if (!printWindow) {
-      alert('No se pudo abrir la ventana de impresión. Por favor, deshabilita los bloqueadores de pop-ups.');
-      return;
+      throw new Error('No se pudo abrir la ventana de impresión. Revisa que no haya un bloqueador de ventanas emergentes activo.');
     }
 
     // Generate products HTML - converted to Bolivares
@@ -344,6 +344,7 @@ export const printThermalTicket = async (ticketData) => {
 
   } catch (error) {
     console.error('Error al imprimir el ticket:', error);
-    alert(`Error al imprimir el ticket: ${error.message}`);
+    // Se propaga para que la pantalla lo muestre en el modal del sistema.
+    throw error;
   }
 };

@@ -92,9 +92,9 @@ export default function Sidebar({ children }) {
               <button
                 onClick={toggleDropdown}
                 className="p-1.5 rounded-lg hover:bg-havelock-blue-300 text-havelock-blue-100 hover:text-white active:scale-90 transition-all duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100"
-                title="Más opciones"
+                title="Más opciones" aria-label="Más opciones de cuenta"
               >
-                <MoreVertical size={20} />
+                <MoreVertical size={20} aria-hidden="true" />
               </button>
             </div>
             {isDropdownOpen && (

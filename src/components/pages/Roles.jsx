@@ -160,7 +160,7 @@ const Roles = () => {
     return (
       <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen flex justify-center items-center">
         <div className="bg-white p-8 rounded-xl shadow-xl text-center">
-          <Lock size={48} className="mx-auto text-red-500 mb-4" />
+          <Lock size={48} className="mx-auto text-red-600 mb-4" />
           <h1 className="text-3xl font-bold text-gray-800 mb-2">
             Acceso Denegado
           </h1>
@@ -291,7 +291,7 @@ const Roles = () => {
                             {hasPermission("roles:delete") && (
                               <button
                                 onClick={() => handleDeleteRole(role)}
-                                className="text-red-500 hover:text-red-700 transition-colors"
+                                className="text-red-600 hover:text-red-700 transition-colors"
                                 title="Eliminar Rol"
                               >
                                 <Trash2 size={20} />

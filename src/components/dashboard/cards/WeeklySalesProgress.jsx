@@ -60,7 +60,7 @@ function WeeklySalesProgress() {
     if (loading) {
         return (
             <div className="bg-white p-6 rounded-[26px] shadow w-full h-full flex items-center justify-center">
-                <p className="text-gray-400">Cargando...</p>
+                <p className="text-gray-500">Cargando...</p>
             </div>
         );
     }

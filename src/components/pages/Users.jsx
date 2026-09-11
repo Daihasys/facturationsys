@@ -4,9 +4,12 @@ import UserModal from "../modals/UserModal";
 import DeleteUserModal from "../modals/DeleteUserModal";
 import SuccessModal from "../modals/SuccessModal";
 import { useAuth } from "../../context/AuthContext";
+import ErrorModal from '../modals/ErrorModal';
 
 const Users = () => {
   const [searchTerm, setSearchTerm] = useState("");
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isErrorModalOpen, setIsErrorModalOpen] = useState(false);
   const [users, setUsers] = useState([]);
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -75,7 +78,8 @@ const Users = () => {
       fetchUsers(); // Refresh the list
     } catch (error) {
       console.error("Error en handleModalSave:", error);
-      alert(`Error: ${error.message}`);
+      setErrorMessage(error.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -98,7 +102,8 @@ const Users = () => {
       fetchUsers(); // Refresh the list
     } catch (error) {
       console.error("Error en handleDeleteUser:", error);
-      alert(`Error: ${error.message}`);
+      setErrorMessage(error.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -128,7 +133,7 @@ const Users = () => {
     return (
       <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen flex justify-center items-center">
         <div className="bg-white p-8 rounded-xl shadow-xl text-center">
-          <Lock size={48} className="mx-auto text-red-500 mb-4" />
+          <Lock size={48} className="mx-auto text-red-600 mb-4" />
           <h1 className="text-3xl font-bold text-gray-800 mb-2">
             Acceso Denegado
           </h1>
@@ -231,16 +236,16 @@ const Users = () => {
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-center">
                     {hasPermission("users:update") && (
                       <button
-                        onClick={() => openEditModal(user)}
+                        onClick={() => openEditModal(user)} aria-label="Editar usuario"
                         className="text-havelock-blue-400 hover:text-havelock-blue-500 mr-4 transition-colors"
                       >
-                        <Edit size={20} />
+                        <Edit size={20} aria-hidden="true" />
                       </button>
                     )}
                     {hasPermission("users:delete") && (
                       <button
-                        onClick={() => openDeleteModal(user)}
-                        className="text-red-500 hover:text-red-700 transition-colors"
+                        onClick={() => openDeleteModal(user)} aria-label="Eliminar usuario"
+                        className="text-red-600 hover:text-red-700 transition-colors"
                       >
                         <Trash2 size={20} />
                       </button>
@@ -291,6 +296,11 @@ const Users = () => {
         isOpen={isSuccessModalOpen}
         onClose={() => setIsSuccessModalOpen(false)}
         message={successMessage}
+      />
+      <ErrorModal
+        isOpen={isErrorModalOpen}
+        onClose={() => setIsErrorModalOpen(false)}
+        message={errorMessage}
       />
     </div >
   );

@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { Search, Trash2, ShoppingCart, Plus, Minus, Package } from 'lucide-react';
 import api from '../../utils/apiClient';
+import { Link } from 'react-router-dom';
 import { useDebounce } from '../../hooks/useDebounce';
 import SaleSuccessModal from '../modals/SaleSuccessModal';
 import ErrorModal from '../modals/ErrorModal';
@@ -77,7 +78,10 @@ function Sales() {
   };
 
   const handleQuantityChange = (product, quantity) => {
-    const newQuantity = Math.max(0, parseInt(quantity, 10) || 0);
+    // El tope de stock se aplica también aquí: el botón de sumar lo respetaba,
+    // pero tecleando "999" se lo saltaba y el error llegaba desde el servidor.
+    const tope = product.stock || 0;
+    const newQuantity = Math.min(tope, Math.max(0, parseInt(quantity, 10) || 0));
     const existingItem = cart.find(item => item.id === product.id);
 
     if (newQuantity === 0) {
@@ -188,10 +192,11 @@ function Sales() {
   const handlePrintTicket = async (saleId) => {
     try {
       const ticketData = await api.get(`/api/sales/${saleId}/ticket`);
-      printThermalTicket(ticketData);
+      await printThermalTicket(ticketData);
     } catch (error) {
       console.error('Error printing ticket:', error);
-      alert(`Error al imprimir el ticket: ${error.message}`);
+      setErrorMessage(`No se pudo imprimir el ticket: ${error.message}`);
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -212,6 +217,7 @@ function Sales() {
   const tax = subtotal * alicuotaIva;
   const total = subtotal + tax;
   const totalBs = usdABs(total, exchangeRate);
+  const disponibles = products.filter((p) => (p.stock || 0) > 0).length;
 
   return (
     <div className="p-6 min-h-screen" onClick={() => barcodeInputRef.current && barcodeInputRef.current.focus()}>
@@ -242,10 +248,53 @@ function Sales() {
               onChange={(e) => setSearchTerm(e.target.value)}
             />
           </div>
-          <div className="flex justify-between items-center mb-4">
-            <h2 className="text-2xl font-bold text-gray-800">Productos Disponibles</h2>
+          <div className="flex justify-between items-baseline mb-4">
+            <h2 className="text-xl font-bold text-gray-900">Productos</h2>
+            {products.length > 0 && (
+              <span className="text-sm text-gray-600 tabular-nums">
+                {disponibles} de {products.length} con existencias
+              </span>
+            )}
           </div>
+
+          {/* El sistema sabe que no se puede vender nada; decirlo es lo mínimo.
+              Antes el encabezado decía "Productos Disponibles" sobre un catálogo
+              entero agotado, y el cajero lo descubría pulsando + sin resultado. */}
+          {products.length > 0 && disponibles === 0 && (
+            <div role="status" className="mb-4 rounded-xl bg-amber-50 border border-amber-200 px-4 py-3">
+              <p className="font-semibold text-amber-900">Ningún producto tiene existencias.</p>
+              <p className="text-amber-800 mt-0.5">
+                Carga stock desde{' '}
+                <Link to="/products" className="font-semibold underline hover:no-underline">
+                  Productos
+                </Link>{' '}
+                para poder facturar.
+              </p>
+            </div>
+          )}
+
           <div className="flex-grow overflow-y-auto pr-2">
+            {/* Estados vacíos distintos: no es lo mismo no tener catálogo que
+                haber buscado algo que no existe. Antes ambos eran una rejilla
+                en blanco, sin mensaje ni acción. */}
+            {products.length === 0 ? (
+              <div className="text-center py-12">
+                <Package size={40} className="mx-auto text-gray-500" aria-hidden="true" />
+                <p className="mt-3 font-semibold text-gray-800">Todavía no hay productos</p>
+                <p className="text-gray-600 mt-1">
+                  <Link to="/products" className="text-havelock-blue-300 font-semibold underline hover:no-underline">
+                    Crea el primero
+                  </Link>{' '}
+                  para empezar a vender.
+                </p>
+              </div>
+            ) : filteredProducts.length === 0 ? (
+              <div className="text-center py-12">
+                <Search size={40} className="mx-auto text-gray-500" aria-hidden="true" />
+                <p className="mt-3 font-semibold text-gray-800">Sin resultados para «{searchTerm}»</p>
+                <p className="text-gray-600 mt-1">Prueba con otro nombre o escanea el código de barras.</p>
+              </div>
+            ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-6">
               {filteredProducts.map((product) => {
                 const cartItem = cart.find(item => item.id === product.id);
@@ -267,7 +316,7 @@ function Sales() {
                     </div>
                     <div className="flex items-center justify-between mb-1">
                       <h3 className="font-semibold text-sm">{product.name}</h3>
-                      <span className={`text-xs ${(product.stock || 0) === 0 ? 'text-red-500 font-bold' : (product.stock || 0) <= 10 ? 'text-yellow-600 font-bold' : 'text-gray-400'}`}>
+                      <span className={`text-xs ${(product.stock || 0) === 0 ? 'text-red-600 font-bold' : (product.stock || 0) <= 10 ? 'text-yellow-700 font-bold' : 'text-gray-500'}`}>
                         {(product.stock || 0) === 0 ? 'Agotado' : `${product.stock} uds`}
                       </span>
                     </div>
@@ -303,7 +352,7 @@ function Sales() {
                           </button>
                         </>
                       ) : (
-                        <span className="text-red-500 text-xs font-bold">Agotado</span>
+                        <span className="text-red-600 text-xs font-bold">Agotado</span>
                       )}
                       </div>
                     </div>
@@ -311,6 +360,7 @@ function Sales() {
                 );
               })}
             </div>
+            )}
           </div>
         </div>
 
@@ -319,7 +369,7 @@ function Sales() {
           <h2 className="text-2xl font-bold mb-6 text-gray-800">Carrito de Compras</h2>
           <div className="flex-grow overflow-y-auto mb-6 pr-2">
             {cart.length === 0 ? (
-              <div className="flex flex-col items-center justify-center h-full text-gray-400">
+              <div className="flex flex-col items-center justify-center h-full text-gray-500">
                 <ShoppingCart size={48} className="mb-4" />
                 <p>El carrito está vacío</p>
               </div>
@@ -330,7 +380,7 @@ function Sales() {
                     <h4 className="font-semibold text-sm">{item.name}</h4>
                     <p className="text-sm text-gray-600 tabular-nums">{formatUsd(item.price)} × {item.quantity}</p>
                   </div>
-                  <button onClick={() => removeFromCart(item.id)} className="text-red-500 hover:text-red-700 transition-colors">
+                  <button onClick={() => removeFromCart(item.id)} className="text-red-600 hover:text-red-700 transition-colors">
                     <Trash2 size={18} />
                   </button>
                 </div>
@@ -356,7 +406,9 @@ function Sales() {
             {/* La jerarquía sigue a la moneda que se cobra: bolívares grande,
                 dólares como referencia. Antes estaba al revés y el cajero leía
                 en 14px el único número que iba a pronunciar. */}
-            <div>
+            {/* aria-live: el lector anuncia el nuevo importe al añadir o quitar
+                un producto, en vez de dejar el cambio en silencio. */}
+            <div aria-live="polite" aria-atomic="true">
               {totalBs !== null ? (
                 <>
                   <div className="flex justify-between items-baseline">

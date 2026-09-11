@@ -77,7 +77,7 @@ const RoleModal = ({ isOpen, onClose, onSave, role = null }) => {
             onChange={handleChange}
             className={getInputClass('nombre')}
           />
-          {errors.nombre && <p className="text-red-500 text-xs mt-1">{errors.nombre}</p>}
+          {errors.nombre && <p className="text-red-600 text-xs mt-1">{errors.nombre}</p>}
         </div>
         <div className="flex justify-end space-x-3">
           <button

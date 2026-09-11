@@ -179,7 +179,7 @@ function UpdateSecurityQuestionsModal({ onClose }) {
                     <h2 className="text-2xl font-bold text-gray-800">Preguntas de Seguridad</h2>
                     <button
                         onClick={onClose}
-                        className="p-2 hover:bg-gray-100 rounded-full transition-colors"
+                        className="p-2 hover:bg-gray-100 rounded-full transition-colors" aria-label="Cerrar"
                     >
                         <X className="w-5 h-5 text-gray-600" />
                     </button>

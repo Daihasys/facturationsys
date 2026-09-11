@@ -5,6 +5,7 @@ import { useDebounce } from '../../hooks/useDebounce';
 import SaleDetailsModal from '../modals/SaleDetailsModal';
 import SuccessModal from '../modals/SuccessModal';
 import ErrorModal from '../modals/ErrorModal';
+import VoidSaleModal from '../modals/VoidSaleModal';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../context/AuthContext';
 import { printThermalTicket } from '../../utils/printThermalTicket';
@@ -19,6 +20,8 @@ function SalesList() {
   const [isErrorModalOpen, setIsErrorModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
+  const [saleToVoid, setSaleToVoid] = useState(null);
+  const [isVoiding, setIsVoiding] = useState(false);
   const navigate = useNavigate();
   const { token, hasPermission } = useAuth();
 
@@ -50,18 +53,30 @@ function SalesList() {
     setSelectedSaleId(null);
   };
 
-  const handleVoidSale = async (saleId) => {
-    if (!window.confirm('¿Estás seguro de que deseas anular esta venta?')) {
-      return;
-    }
+  // La confirmación pasa por un modal propio que muestra factura, fecha y monto,
+  // y dice que la mercancía vuelve al inventario. Antes era un window.confirm()
+  // sin ningún dato de la venta, para la acción más delicada del producto.
+  const handleVoidSale = (saleId) => {
+    const sale = sales.find((s) => s.id === saleId);
+    if (sale) setSaleToVoid(sale);
+  };
+
+  const confirmVoidSale = async () => {
+    if (!saleToVoid) return;
+    setIsVoiding(true);
     try {
-      const result = await api.put(`/api/sales/${saleId}/void`, {});
+      const result = await api.put(`/api/sales/${saleToVoid.id}/void`, {});
+      setSaleToVoid(null);
       setSuccessMessage(result.message);
       setIsSuccessModalOpen(true);
       fetchSales();
     } catch (error) {
       console.error('Error voiding sale:', error);
-      alert(`Error: ${error.message}`);
+      setSaleToVoid(null);
+      setErrorMessage(error.message || 'No se pudo anular la venta.');
+      setIsErrorModalOpen(true);
+    } finally {
+      setIsVoiding(false);
     }
   };
 
@@ -81,7 +96,7 @@ function SalesList() {
       const ticketData = await api.get(`/api/sales/${saleId}/ticket`);
 
       // Imprimir ticket
-      printThermalTicket(ticketData);
+      await printThermalTicket(ticketData);
 
       // Marcar como impreso si es la primera vez
       if (!ticketData.ticket_impreso) {
@@ -122,7 +137,7 @@ function SalesList() {
   if (!hasPermission('sales:read')) {
     return (
       <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen flex items-center justify-center">
-        <h1 className="text-3xl font-bold text-red-500">No tienes permiso para ver esta sección.</h1>
+        <h1 className="text-3xl font-bold text-red-600">No tienes permiso para ver esta sección.</h1>
       </div>
     );
   }
@@ -180,19 +195,19 @@ function SalesList() {
                     <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-700">${sale.total_usd.toFixed(2)}</td>
                     <td className="py-3 px-6 border-b border-havelock-blue-100 text-center">{getStatusChip(sale.estado)}</td>
                     <td className="py-3 px-6 border-b border-havelock-blue-100 text-center text-sm font-medium">
-                      <button onClick={() => openDetailsModal(sale.id)} className="text-indigo-600 hover:text-indigo-900 mr-3" title="Ver Detalles">
-                        <Eye size={20} />
+                      <button onClick={() => openDetailsModal(sale.id)} className="text-indigo-600 hover:text-indigo-900 mr-3" title="Ver Detalles" aria-label="Ver detalles de la venta">
+                        <Eye size={20} aria-hidden="true" />
                       </button>
                       <button
                         onClick={() => handlePrintTicket(sale.id)}
-                        className={`mr-3 ${sale.ticket_impreso ? 'text-gray-400 hover:text-gray-600' : 'text-green-600 hover:text-green-900'}`}
+                        className={`mr-3 ${sale.ticket_impreso ? 'text-gray-500 hover:text-gray-600' : 'text-green-600 hover:text-green-900'}`}
                         title={sale.ticket_impreso ? 'Ticket ya impreso (requiere permiso de reimpresión)' : 'Imprimir Ticket'}
                       >
                         <Printer size={20} />
                       </button>
                       {hasPermission('sales:void') && sale.estado === 'Completada' && (
-                        <button onClick={() => handleVoidSale(sale.id)} className="text-red-600 hover:text-red-900" title="Anular Venta">
-                          <XCircle size={20} />
+                        <button onClick={() => handleVoidSale(sale.id)} className="text-red-600 hover:text-red-900" title="Anular Venta" aria-label="Anular venta">
+                          <XCircle size={20} aria-hidden="true" />
                         </button>
                       )}
                     </td>
@@ -225,6 +240,14 @@ function SalesList() {
         isOpen={isErrorModalOpen}
         onClose={() => setIsErrorModalOpen(false)}
         message={errorMessage}
+      />
+
+      <VoidSaleModal
+        isOpen={Boolean(saleToVoid)}
+        onClose={() => setSaleToVoid(null)}
+        onConfirm={confirmVoidSale}
+        sale={saleToVoid}
+        isVoiding={isVoiding}
       />
     </div>
   );

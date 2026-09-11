@@ -135,7 +135,7 @@ const SalesByUserChart = ({ data }) => {
           </PieChart>
         </ResponsiveContainer>
       ) : (
-        <div className="flex items-center justify-center h-[85%] text-gray-400">
+        <div className="flex items-center justify-center h-[85%] text-gray-500">
           <p className="text-lg">No se han realizado ventas hoy</p>
         </div>
       )}

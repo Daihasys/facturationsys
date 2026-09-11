@@ -132,7 +132,7 @@ const Offers = () => {
     if (!hasPermission('offers:read')) {
         return (
             <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen flex items-center justify-center">
-                <h1 className="text-3xl font-bold text-red-500">No tienes permiso para ver esta sección.</h1>
+                <h1 className="text-3xl font-bold text-red-600">No tienes permiso para ver esta sección.</h1>
             </div>
         );
     }
@@ -194,7 +194,7 @@ const Offers = () => {
                                     </td>
                                     <td className="py-2 px-4 border-b border-havelock-blue-100 text-center">
                                         <div className="flex flex-col items-center">
-                                            <span className="text-gray-400 text-xs line-through">${offer.precio_original?.toFixed(2)}</span>
+                                            <span className="text-gray-500 text-xs line-through">${offer.precio_original?.toFixed(2)}</span>
                                             <span className="text-green-600 font-bold">${offer.precio_oferta?.toFixed(2)}</span>
                                             <span className="bg-red-100 text-red-600 px-1.5 py-0.5 rounded text-xs font-bold mt-0.5">
                                                 -{getDiscountPercentage(offer.precio_original, offer.precio_oferta)}%
@@ -204,7 +204,7 @@ const Offers = () => {
                                     <td className="py-2 px-4 border-b border-havelock-blue-100 text-center">
                                         <div className="text-xs text-gray-600">
                                             <div>{formatDate(offer.fecha_inicio)}</div>
-                                            <div className="text-gray-400">al</div>
+                                            <div className="text-gray-500">al</div>
                                             <div>{formatDate(offer.fecha_fin)}</div>
                                         </div>
                                     </td>
@@ -222,16 +222,16 @@ const Offers = () => {
                                     <td className="py-2 px-4 border-b border-havelock-blue-100 text-center">
                                         {hasPermission('offers:update') && (
                                             <button
-                                                onClick={() => openEditModal(offer)}
+                                                onClick={() => openEditModal(offer)} aria-label="Editar oferta"
                                                 className="text-havelock-blue-400 hover:text-havelock-blue-500 mr-2 transition-colors"
                                             >
-                                                <Edit size={18} />
+                                                <Edit size={18} aria-hidden="true" />
                                             </button>
                                         )}
                                         {hasPermission('offers:delete') && (
                                             <button
-                                                onClick={() => openDeleteModal(offer)}
-                                                className="text-red-500 hover:text-red-700 transition-colors"
+                                                onClick={() => openDeleteModal(offer)} aria-label="Eliminar oferta"
+                                                className="text-red-600 hover:text-red-700 transition-colors"
                                             >
                                                 <Trash2 size={18} />
                                             </button>
@@ -369,12 +369,14 @@ const OfferModal = ({ isOpen, onClose, onSave, offer, products }) => {
 
         const percentage = parseFloat(formData.porcentaje_descuento);
         if (isNaN(percentage) || percentage <= 0 || percentage >= 100) {
-            alert('El porcentaje de descuento debe ser mayor a 0 y menor a 100.');
+            setErrorMessage('El porcentaje de descuento debe ser mayor a 0 y menor a 100.');
+            setIsErrorModalOpen(true);
             return;
         }
 
         if (!selectedProduct) {
-            alert('Por favor selecciona un producto.');
+            setErrorMessage('Por favor selecciona un producto.');
+            setIsErrorModalOpen(true);
             return;
         }
 

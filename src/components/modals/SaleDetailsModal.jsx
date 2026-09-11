@@ -5,6 +5,8 @@ import { Loader, AlertTriangle, Printer, XCircle } from 'lucide-react';
 import { printThermalTicket } from '../../utils/printThermalTicket';
 import { useAuth } from '../../context/AuthContext';
 import ErrorModal from './ErrorModal';
+import VoidSaleModal from './VoidSaleModal';
+import { formatUsd, formatBs, formatTasa, usdABs } from '../../utils/formatters';
 
 function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
   const [saleDetails, setSaleDetails] = useState(null);
@@ -12,6 +14,9 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
   const [error, setError] = useState(null);
   const [isErrorModalOpen, setIsErrorModalOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
+  const [confirmandoAnulacion, setConfirmandoAnulacion] = useState(false);
+  const [anulando, setAnulando] = useState(false);
+  const [avisoExito, setAvisoExito] = useState(null);
 
   const { hasPermission } = useAuth();
 
@@ -54,7 +59,7 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
       const ticketData = await api.get(`/api/sales/${saleId}/ticket`);
 
       // Imprimir ticket
-      printThermalTicket(ticketData);
+      await printThermalTicket(ticketData);
 
       // Marcar como impreso si es la primera vez
       if (!ticketData.ticket_impreso) {
@@ -71,26 +76,30 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
     }
   };
 
-  const handleVoidSale = async () => {
-    if (!window.confirm('¿Estás seguro de que deseas anular esta venta? Esta acción no se puede deshacer.')) {
-      return;
-    }
+  // Igual que en el listado: modal propio con los datos de la factura delante,
+  // en lugar de window.confirm() y alert() para una acción contable.
+  const handleVoidSale = () => {
+    setConfirmandoAnulacion(true);
+  };
 
+  const confirmVoidSale = async () => {
+    setAnulando(true);
     try {
       const result = await api.put(`/api/sales/${saleId}/void`, {});
+      setConfirmandoAnulacion(false);
+      setAvisoExito(result.message || 'Venta anulada exitosamente.');
 
-      alert(result.message || 'Venta anulada exitosamente');
-
-      // Refresh the details to show updated status
       fetchSaleDetails();
-
-      // Notify parent component if callback provided
       if (onVoidSuccess) {
         onVoidSuccess();
       }
     } catch (error) {
       console.error('Error voiding sale:', error);
-      alert(`Error: ${error.message}`);
+      setConfirmandoAnulacion(false);
+      setErrorMessage(error.message || 'No se pudo anular la venta.');
+      setIsErrorModalOpen(true);
+    } finally {
+      setAnulando(false);
     }
   };
 
@@ -106,15 +115,23 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
     }
   };
 
-  const calculateSubtotal = () => {
+  // Suma de las líneas: sirve de respaldo para facturas anteriores a la
+  // migración que aún no tienen el desglose guardado.
+  const sumaDeLineas = () => {
     if (!saleDetails?.products) return 0;
     return saleDetails.products.reduce((sum, item) => sum + item.subtotal_usd, 0);
   };
 
-  const calculateIVA = () => {
-    const subtotal = calculateSubtotal();
-    return subtotal * 0.16;
-  };
+  const info = saleDetails?.saleInfo || {};
+  const baseImponible = Number.isFinite(Number(info.base_imponible))
+    ? Number(info.base_imponible)
+    : sumaDeLineas();
+  const montoIva = Number.isFinite(Number(info.monto_iva)) ? Number(info.monto_iva) : 0;
+  const totalUsd = Number.isFinite(Number(info.total_usd))
+    ? Number(info.total_usd)
+    : baseImponible + montoIva;
+  const alicuota = Number.isFinite(Number(info.alicuota_iva)) ? Number(info.alicuota_iva) : null;
+  const totalBs = usdABs(totalUsd, info.tasa_aplicada);
 
   return (
     <Modal isOpen={isOpen} onClose={onClose}>
@@ -148,10 +165,19 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
           </div>
         )}
 
+        {/* Confirmación de la anulación, en la propia pantalla. Antes era un
+            alert() nativo que el usuario tenía que descartar aparte. */}
+        {avisoExito && (
+          <div role="status" className="mb-6 rounded-lg bg-green-50 border border-green-200 px-4 py-3 text-green-900">
+            {avisoExito}
+          </div>
+        )}
+
         {/* Loading State */}
         {loading && (
-          <div className="flex justify-center items-center p-8">
-            <Loader className="animate-spin text-havelock-blue-400" size={32} />
+          <div className="flex justify-center items-center p-8" role="status">
+            <Loader className="animate-spin text-havelock-blue-300" size={32} aria-hidden="true" />
+            <span className="sr-only">Cargando detalles de la venta…</span>
           </div>
         )}
 
@@ -205,21 +231,38 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
               </table>
             </div>
 
-            {/* Totals Summary */}
+            {/* Totales. Se leen del desglose guardado en la factura, no se
+                recalculan: el IVA estaba codificado a 0.16 en este archivo, y
+                una factura antigua con otra alícuota habría mostrado cifras que
+                no coincidían con lo que realmente se cobró. */}
             <div className="bg-gray-50 rounded-lg p-4 mb-6">
-              {/* COMENTADO: Cliente no requiere mostrar subtotal e IVA */}
-              {/* <div className="flex justify-between items-center mb-2">
-                <span className="text-sm text-gray-600">Subtotal:</span>
-                <span className="text-sm font-medium text-gray-800">${calculateSubtotal().toFixed(2)}</span>
-              </div>
               <div className="flex justify-between items-center mb-2">
-                <span className="text-sm text-gray-600">IVA (16%):</span>
-                <span className="text-sm font-medium text-gray-800">${calculateIVA().toFixed(2)}</span>
-              </div> */}
-              <div className="flex justify-between items-center pt-2">
-                <span className="text-lg font-bold text-gray-800">Total:</span>
-                <span className="text-xl font-bold text-havelock-blue-300">
-                  ${saleDetails.saleInfo?.total_usd?.toFixed(2) || (calculateSubtotal() + calculateIVA()).toFixed(2)}
+                <span className="text-sm text-gray-600">Base imponible</span>
+                <span className="text-sm font-medium text-gray-800 tabular-nums">
+                  {formatUsd(baseImponible)}
+                </span>
+              </div>
+              {montoIva > 0 && (
+                <div className="flex justify-between items-center mb-2">
+                  <span className="text-sm text-gray-600">
+                    IVA{alicuota ? ` (${(alicuota * 100).toFixed(0)}%)` : ''}
+                  </span>
+                  <span className="text-sm font-medium text-gray-800 tabular-nums">
+                    {formatUsd(montoIva)}
+                  </span>
+                </div>
+              )}
+              <div className="flex justify-between items-baseline pt-2 border-t border-gray-200 mt-2">
+                <span className="text-lg font-bold text-gray-900">Total</span>
+                <span className="text-right">
+                  <span className="block text-xl font-bold text-gray-900 tabular-nums">
+                    {totalBs !== null ? formatBs(totalBs) : formatUsd(totalUsd)}
+                  </span>
+                  {totalBs !== null && (
+                    <span className="block text-sm text-gray-600 tabular-nums">
+                      {formatUsd(totalUsd)} · {formatTasa(saleDetails.saleInfo?.tasa_aplicada)}
+                    </span>
+                  )}
                 </span>
               </div>
             </div>
@@ -261,6 +304,14 @@ function SaleDetailsModal({ isOpen, onClose, saleId, onVoidSuccess }) {
         isOpen={isErrorModalOpen}
         onClose={() => setIsErrorModalOpen(false)}
         message={errorMessage}
+      />
+
+      <VoidSaleModal
+        isOpen={confirmandoAnulacion}
+        onClose={() => setConfirmandoAnulacion(false)}
+        onConfirm={confirmVoidSale}
+        sale={{ id: saleId, ...info }}
+        isVoiding={anulando}
       />
     </Modal>
   );

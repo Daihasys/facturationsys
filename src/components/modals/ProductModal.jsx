@@ -37,6 +37,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
   const [categorySearch, setCategorySearch] = useState("");
   const [isCategoryDropdownOpen, setIsCategoryDropdownOpen] = useState(false);
   const [errors, setErrors] = useState({});
+  const [resumenErrores, setResumenErrores] = useState(null);
   const barcodeInputRef = React.useRef(null);
   const { token } = useAuth(); // Get token from AuthContext
 
@@ -253,14 +254,15 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
     const validationErrors = validate(validations, formData);
 
     if (Object.keys(validationErrors).length > 0 || barcodeError) {
+      // Los errores ya se pintan bajo cada campo, que es donde el usuario puede
+      // corregirlos. El alert() los repetía en un diálogo nativo: doble aviso, y
+      // el nativo además no señalaba qué campo estaba mal.
       setErrors(validationErrors);
-      // Show alert with all validation errors
-      const errorList = Object.values(validationErrors).filter(Boolean).join('\n• ');
-      if (errorList) {
-        alert(`Por favor, corrija los siguientes errores:\n• ${errorList}`);
-      } else if (barcodeError) {
-        alert("Por favor, corrija los errores antes de guardar. El código de barras ya está en uso.");
-      }
+      setResumenErrores(
+        barcodeError && Object.keys(validationErrors).length === 0
+          ? 'El código de barras ya está en uso.'
+          : 'Revisa los campos marcados en rojo.'
+      );
       return;
     }
 
@@ -303,11 +305,16 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
         }}
         noValidate
       >
+        {resumenErrores && (
+          <div role="alert" className="mb-4 rounded-lg bg-red-50 border border-red-200 px-4 py-3 text-red-800">
+            {resumenErrores}
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-4">
           {product && (
             <div>
               <label htmlFor="stock" className="block text-sm font-medium text-gray-700">
-                Stock Actual <span className="text-xs text-gray-400">(ajuste manual)</span>
+                Stock Actual <span className="text-xs text-gray-500">(ajuste manual)</span>
               </label>
               <input
                 type="number"
@@ -319,7 +326,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
                 min="0"
                 className={getInputClass('stock')}
               />
-              {errors.stock && <p className="text-red-500 text-xs mt-1">{errors.stock}</p>}
+              {errors.stock && <p className="text-red-600 text-xs mt-1">{errors.stock}</p>}
             </div>
           )}
           {!product && (
@@ -337,7 +344,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
                 min="0"
                 className={getInputClass('stock')}
               />
-              {errors.stock && <p className="text-red-500 text-xs mt-1">{errors.stock}</p>}
+              {errors.stock && <p className="text-red-600 text-xs mt-1">{errors.stock}</p>}
             </div>
           )}
           <div>
@@ -356,7 +363,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
               placeholder="Ej: Mouse Inalámbrico RGB"
               className={getInputClass('nombre')}
             />
-            {errors.nombre && <p className="text-red-500 text-xs mt-1">{errors.nombre}</p>}
+            {errors.nombre && <p className="text-red-600 text-xs mt-1">{errors.nombre}</p>}
           </div>
           <div>
             <label
@@ -392,7 +399,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
             {barcodeError && (
               <p className="mt-2 text-sm text-red-600">{barcodeError}</p>
             )}
-            {errors.barcode && <p className="text-red-500 text-xs mt-1">{errors.barcode}</p>}
+            {errors.barcode && <p className="text-red-600 text-xs mt-1">{errors.barcode}</p>}
           </div>
           <div>
             <label
@@ -411,7 +418,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
               className={getInputClass('precio_costo')}
               step="0.01"
             />
-            {errors.precio_costo && <p className="text-red-500 text-xs mt-1">{errors.precio_costo}</p>}
+            {errors.precio_costo && <p className="text-red-600 text-xs mt-1">{errors.precio_costo}</p>}
           </div>
           <div>
             <label
@@ -430,7 +437,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
               className={getInputClass('precio_venta')}
               step="0.01"
             />
-            {errors.precio_venta && <p className="text-red-500 text-xs mt-1">{errors.precio_venta}</p>}
+            {errors.precio_venta && <p className="text-red-600 text-xs mt-1">{errors.precio_venta}</p>}
           </div>
         </div>
         <div className="mb-4 relative">
@@ -469,7 +476,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
               )}
             </div>
           )}
-          {errors.categoria && <p className="text-red-500 text-xs mt-1">{errors.categoria}</p>}
+          {errors.categoria && <p className="text-red-600 text-xs mt-1">{errors.categoria}</p>}
         </div>
         <div className="mb-4">
           <label
@@ -518,7 +525,7 @@ const ProductModal = ({ isOpen, onClose, onSave, product = null }) => {
               </div>
             )}{" "}
             {!imagePreview && (
-              <div className="w-20 h-20 rounded-md border border-gray-300 flex items-center justify-center text-gray-400">
+              <div className="w-20 h-20 rounded-md border border-gray-300 flex items-center justify-center text-gray-500">
                 <ImageIcon size={32} />
               </div>
             )}

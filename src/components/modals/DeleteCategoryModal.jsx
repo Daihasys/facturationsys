@@ -8,7 +8,7 @@ const DeleteCategoryModal = ({ isOpen, onClose, onDelete, category }) => {
   return (
     <Modal isOpen={isOpen} onClose={onClose}>
       <div className="flex flex-col items-center text-center">
-        <AlertTriangle className="text-red-500 mb-4" size={64} />
+        <AlertTriangle className="text-red-600 mb-4" size={64} />
         <h2 className="text-2xl font-bold mb-2 text-gray-800">Confirmar Eliminación</h2>
         <p className="text-gray-600 mb-6">
           ¿Estás seguro de que deseas eliminar la categoría <span className="font-semibold">{category?.name}</span>?

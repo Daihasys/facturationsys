@@ -79,7 +79,7 @@ const Login = () => {
             </label>
             <div className="mt-1 relative rounded-md shadow-sm">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <img src={UserIcon} className="h-5 w-5 text-gray-400" aria-hidden="true" alt="User Icon" />
+                <img src={UserIcon} className="h-5 w-5 text-gray-500" aria-hidden="true" alt="User Icon" />
               </div>
               <input
                 id="username"
@@ -93,7 +93,7 @@ const Login = () => {
                 onChange={(e) => setUsername(e.target.value)}
               />
             </div>
-            {errors.username && <p className="text-red-500 text-xs mt-1">{errors.username}</p>}
+            {errors.username && <p className="text-red-600 text-xs mt-1">{errors.username}</p>}
           </div>
           <div className="relative">
             <label
@@ -104,7 +104,7 @@ const Login = () => {
             </label>
             <div className="mt-1 relative rounded-md shadow-sm">
               <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-                <img src={BoxIcon} className="h-5 w-5 text-gray-400" aria-hidden="true" alt="Password Icon" />
+                <img src={BoxIcon} className="h-5 w-5 text-gray-500" aria-hidden="true" alt="Password Icon" />
               </div>
               <input
                 id="password"
@@ -120,12 +120,12 @@ const Login = () => {
               <button
                 type="button"
                 onClick={() => setShowPassword(!showPassword)}
-                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-gray-600 transition-colors"
+                className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-500 hover:text-gray-600 transition-colors"
               >
                 {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
               </button>
             </div>
-            {errors.password && <p className="text-red-500 text-xs mt-1">{errors.password}</p>}
+            {errors.password && <p className="text-red-600 text-xs mt-1">{errors.password}</p>}
           </div>
           <div className="flex items-center justify-between">
             <div className="text-sm">

@@ -2,9 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { DatabaseBackup, History } from 'lucide-react';
 import SuccessModal from '../modals/SuccessModal';
 import RestoreBackupModal from '../modals/RestoreBackupModal';
+import ErrorModal from '../modals/ErrorModal';
 
 const Backup = () => {
   const [backups, setBackups] = useState([]);
+  const [errorMessage, setErrorMessage] = useState('');
+  const [isErrorModalOpen, setIsErrorModalOpen] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState(null);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
@@ -43,7 +46,8 @@ const Backup = () => {
       setIsSuccessModalOpen(true);
       fetchBackups(); // Refresh the list
     } catch (err) {
-      alert(`Error: ${err.message}`);
+      setErrorMessage(err.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -73,7 +77,8 @@ const Backup = () => {
       // se seguían mostrando los datos de la base anterior.
       setTimeout(() => window.location.reload(), 1500);
     } catch (err) {
-      alert(`Error: ${err.message}`);
+      setErrorMessage(err.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -115,7 +120,7 @@ const Backup = () => {
               {isLoading ? (
                 <tr><td colSpan="4" className="py-6 text-center text-gray-500">Cargando backups...</td></tr>
               ) : error ? (
-                <tr><td colSpan="4" className="py-6 text-center text-red-500">{error}</td></tr>
+                <tr><td colSpan="4" className="py-6 text-center text-red-600">{error}</td></tr>
               ) : backups.length > 0 ? (
                 backups.map(backup => (
                   <tr key={backup.filename} className="hover:bg-havelock-blue-50 transition-colors duration-200">
@@ -153,6 +158,11 @@ const Backup = () => {
         onClose={() => setIsRestoreModalOpen(false)}
         onConfirm={confirmRestore}
         filename={backupToRestore}
+      />
+      <ErrorModal
+        isOpen={isErrorModalOpen}
+        onClose={() => setIsErrorModalOpen(false)}
+        message={errorMessage}
       />
     </div>
   );

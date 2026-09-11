@@ -261,7 +261,7 @@ function Settings() {
                                     <span>Guardar Configuración</span>
                                 </button>
                                 {saveMessage && (
-                                    <p className={`mt-2 text-center text-sm font-medium ${saveMessage.includes('❌') ? 'text-red-500' : 'text-green-500'}`}>
+                                    <p className={`mt-2 text-center text-sm font-medium ${saveMessage.includes('❌') ? 'text-red-600' : 'text-green-500'}`}>
                                         {saveMessage}
                                     </p>
                                 )}

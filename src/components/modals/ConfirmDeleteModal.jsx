@@ -35,9 +35,9 @@ const ConfirmDeleteModal = ({
                     </div>
                     <button
                         onClick={onClose}
-                        className="text-gray-400 hover:text-gray-600 transition-colors"
+                        className="text-gray-500 hover:text-gray-600 transition-colors" aria-label="Cerrar"
                     >
-                        <X size={24} />
+                        <X size={24} aria-hidden="true" />
                     </button>
                 </div>
 
@@ -47,7 +47,7 @@ const ConfirmDeleteModal = ({
                     {warningText && (
                         <div className="mb-4 bg-yellow-50 border border-yellow-300 p-4 rounded-lg">
                             <div className="flex items-start">
-                                <AlertTriangle className="text-yellow-600 mr-2 flex-shrink-0 mt-0.5" size={18} />
+                                <AlertTriangle className="text-yellow-700 mr-2 flex-shrink-0 mt-0.5" size={18} />
                                 <div>
                                     <p className="font-semibold text-yellow-800 mb-1">Advertencia</p>
                                     <p className="text-sm text-yellow-700">{warningText}</p>

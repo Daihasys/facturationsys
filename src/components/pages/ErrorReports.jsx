@@ -3,6 +3,7 @@ import { Search, Eye, CheckCircle, Clock, AlertCircle, Filter, Lock } from 'luci
 import Modal from '../modals/Modal';
 import SuccessModal from '../modals/SuccessModal';
 import { useAuth } from '../../context/AuthContext';
+import ErrorModal from '../modals/ErrorModal';
 
 const ESTADOS = {
     pendiente: { label: 'Pendiente', color: 'bg-yellow-100 text-yellow-800', icon: Clock },
@@ -23,6 +24,8 @@ const MODULOS = [
 
 const ErrorReports = () => {
     const [reports, setReports] = useState([]);
+    const [errorMessage, setErrorMessage] = useState('');
+    const [isErrorModalOpen, setIsErrorModalOpen] = useState(false);
     const [isLoading, setIsLoading] = useState(true);
     const [searchTerm, setSearchTerm] = useState('');
     const [filterEstado, setFilterEstado] = useState('');
@@ -75,7 +78,8 @@ const ErrorReports = () => {
             setIsDetailModalOpen(false);
             fetchReports();
         } catch (error) {
-            alert(`Error: ${error.message}`);
+            setErrorMessage(error.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
         }
     };
 
@@ -112,7 +116,7 @@ const ErrorReports = () => {
         return (
             <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen flex justify-center items-center">
                 <div className="bg-white p-8 rounded-xl shadow-xl text-center">
-                    <Lock size={48} className="mx-auto text-red-500 mb-4" />
+                    <Lock size={48} className="mx-auto text-red-600 mb-4" />
                     <h1 className="text-3xl font-bold text-gray-800 mb-2">Acceso Denegado</h1>
                     <p className="text-gray-600">No tienes permiso para ver esta página.</p>
                 </div>
@@ -229,9 +233,9 @@ const ErrorReports = () => {
                                                 <button
                                                     onClick={() => openDetailModal(report)}
                                                     className="text-havelock-blue-400 hover:text-havelock-blue-500 transition-colors"
-                                                    title="Ver detalles"
+                                                    title="Ver detalles" aria-label="Ver detalles del reporte"
                                                 >
-                                                    <Eye size={20} />
+                                                    <Eye size={20} aria-hidden="true" />
                                                 </button>
                                             </td>
                                         </tr>
@@ -311,6 +315,11 @@ const ErrorReports = () => {
                 isOpen={isSuccessModalOpen}
                 onClose={() => setIsSuccessModalOpen(false)}
                 message={successMessage}
+            />
+            <ErrorModal
+              isOpen={isErrorModalOpen}
+              onClose={() => setIsErrorModalOpen(false)}
+              message={errorMessage}
             />
         </div>
     );

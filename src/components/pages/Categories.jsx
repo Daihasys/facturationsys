@@ -69,7 +69,8 @@ const Categories = () => {
       }
     } catch (error) {
       console.error('Error adding category:', error);
-      alert(`Error: ${error.message}`);
+      setErrorMessage(error.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -91,7 +92,8 @@ const Categories = () => {
       }
     } catch (error) {
       console.error('Error editing category:', error);
-      alert(`Error: ${error.message}`);
+      setErrorMessage(error.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -146,7 +148,7 @@ const Categories = () => {
   if (!hasPermission('categories:read')) {
     return (
       <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen flex items-center justify-center">
-        <h1 className="text-3xl font-bold text-red-500">No tienes permiso para ver esta sección.</h1>
+        <h1 className="text-3xl font-bold text-red-600">No tienes permiso para ver esta sección.</h1>
       </div>
     );
   }
@@ -205,16 +207,16 @@ const Categories = () => {
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-center">
                     {hasPermission('categories:update') && (
                       <button
-                        onClick={() => openEditModal(category)}
+                        onClick={() => openEditModal(category)} aria-label="Editar categoria"
                         className="text-havelock-blue-400 hover:text-havelock-blue-500 mr-4 transition-colors"
                       >
-                        <Edit size={20} />
+                        <Edit size={20} aria-hidden="true" />
                       </button>
                     )}
                     {hasPermission('categories:delete') && (
                       <button
-                        onClick={() => openDeleteModal(category)}
-                        className="text-red-500 hover:text-red-700 transition-colors"
+                        onClick={() => openDeleteModal(category)} aria-label="Eliminar categoria"
+                        className="text-red-600 hover:text-red-700 transition-colors"
                       >
                         <Trash2 size={20} />
                       </button>

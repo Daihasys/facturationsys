@@ -22,9 +22,9 @@ const StockBadge = ({ stock }) => {
 
 const StockIndicator = ({ stock }) => {
   const qty = parseInt(stock) || 0;
-  if (qty === 0) return <span className="text-red-500 font-bold">●</span>;
-  if (qty <= 10) return <span className="text-yellow-500 font-bold">●</span>;
-  return <span className="text-green-500 font-bold">●</span>;
+  if (qty === 0) return <span className="text-red-600 font-bold" aria-hidden="true">●</span>;
+  if (qty <= 10) return <span className="text-yellow-500 font-bold" aria-hidden="true">●</span>;
+  return <span className="text-green-500 font-bold" aria-hidden="true">●</span>;
 };
 
 const Products = () => {
@@ -75,7 +75,8 @@ const Products = () => {
       fetchProducts();
     } catch (error) {
       console.error("Error en handleAddProduct:", error);
-      alert(`Error: ${error.message}`);
+      setErrorMessage(error.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -88,7 +89,8 @@ const Products = () => {
       setIsSuccessModalOpen(true);
     } catch (error) {
       console.error('Error editing product:', error);
-      alert(`Error: ${error.message}`);
+      setErrorMessage(error.message || 'Ocurrió un error inesperado.');
+      setIsErrorModalOpen(true);
     }
   };
 
@@ -133,7 +135,7 @@ const Products = () => {
   if (!hasPermission('products:read')) {
     return (
       <div className="p-4 sm:p-6 bg-havelock-blue-50 min-h-screen flex items-center justify-center">
-        <h1 className="text-3xl font-bold text-red-500">No tienes permiso para ver esta sección.</h1>
+        <h1 className="text-3xl font-bold text-red-600">No tienes permiso para ver esta sección.</h1>
       </div>
     );
   }
@@ -216,16 +218,16 @@ const Products = () => {
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-center">
                     {hasPermission('products:update') && (
                       <button
-                        onClick={() => openEditModal(product)}
+                        onClick={() => openEditModal(product)} aria-label="Editar producto"
                         className="text-havelock-blue-400 hover:text-havelock-blue-500 mr-4 transition-colors"
                       >
-                        <Edit size={20} />
+                        <Edit size={20} aria-hidden="true" />
                       </button>
                     )}
                     {hasPermission('products:delete') && (
                       <button
-                        onClick={() => openDeleteModal(product)}
-                        className="text-red-500 hover:text-red-700 transition-colors"
+                        onClick={() => openDeleteModal(product)} aria-label="Eliminar producto"
+                        className="text-red-600 hover:text-red-700 transition-colors"
                       >
                         <Trash2 size={20} />
                       </button>

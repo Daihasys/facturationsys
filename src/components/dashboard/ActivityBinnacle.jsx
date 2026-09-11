@@ -117,13 +117,13 @@ const ActivityBinnacle = () => {
                     <h3 className="text-[20px] font-semibold text-black">Bitácora de Actividad</h3>
                     <ArrowUpRight
                         size={24}
-                        className="text-gray-400 opacity-70 hover:opacity-100 transition-opacity"
+                        className="text-gray-500 opacity-70 hover:opacity-100 transition-opacity"
                     />
                 </div>
 
                 {loading ? (
                     <div className="flex-1 flex items-center justify-center">
-                        <p className="text-gray-400">Cargando actividad...</p>
+                        <p className="text-gray-500">Cargando actividad...</p>
                     </div>
                 ) : error ? (
                     <div className="flex-1 flex items-center justify-center">
@@ -131,7 +131,7 @@ const ActivityBinnacle = () => {
                     </div>
                 ) : activities.length === 0 ? (
                     <div className="flex-1 flex items-center justify-center">
-                        <p className="text-gray-400">No hay actividad reciente</p>
+                        <p className="text-gray-500">No hay actividad reciente</p>
                     </div>
                 ) : (
                     <div className="space-y-4 overflow-y-auto pr-2 custom-scrollbar flex-1">
@@ -147,7 +147,7 @@ const ActivityBinnacle = () => {
                                             <span className="font-semibold">{item.user}</span>
                                             <span className="text-gray-600"> {item.accion}</span>
                                         </p>
-                                        <p className="text-xs text-gray-400 mt-0.5">{formatTime(item.fecha)}</p>
+                                        <p className="text-xs text-gray-500 mt-0.5">{formatTime(item.fecha)}</p>
                                     </div>
                                 </div>
                             );

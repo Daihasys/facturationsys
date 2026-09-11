@@ -3,14 +3,38 @@
 @tailwind utilities;
 
 @layer base {
-  *:focus {
+  /* El indicador de foco solo se retira cuando hay uno propio que lo sustituya
+     (:focus-visible, abajo). Quitarlo de :focus a secas dejaba sin nada a los
+     navegadores que no lo soportan. */
+  *:focus:not(:focus-visible) {
     outline: none;
   }
 
+  /* El anillo era #a0bcec sobre blanco: 1.93:1, por debajo del mínimo de 3:1
+     para indicadores no textuales. Estaba ahí y no se veía. Con #3b6395 sube a
+     6.17:1, y el halo exterior lo separa de fondos oscuros. */
   *:focus-visible {
-    outline: 3px solid #a0bcec; /* havelock-blue-100 */
+    outline: 3px solid #3b6395;
     outline-offset: 2px;
     border-radius: 4px;
+    box-shadow: 0 0 0 5px rgba(160, 188, 236, 0.45);
+  }
+
+  /* Superficies del navegador que ningún sistema de diseño reclama: sin esto
+     salen con los colores por defecto y delatan que la página se ensambló. */
+  ::selection {
+    background-color: #a0bcec;
+    color: #07111f;
+  }
+
+  :root {
+    accent-color: #3b6395;
+    caret-color: #3b6395;
+  }
+
+  /* Los importes se comparan en columna: las cifras deben ocupar lo mismo. */
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
   }
 }
 

@@ -30,7 +30,9 @@ const requireSelfOrPermission = auth.requireSelfOrPermission;
 
 
 const app = express();
-const port = 4000;
+// El puerto se puede fijar por entorno. Sirve para levantar una segunda
+// instancia sin chocar con la que ya esté corriendo, y para diagnosticar.
+const port = Number(process.env.PORT) || 4000;
 
 // Middleware
 // La aplicación se sirve desde file:// dentro de Electron y habla con este

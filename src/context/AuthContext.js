@@ -11,20 +11,28 @@ export const AuthProvider = ({ children }) => {
   const [isLoading, setIsLoading] = useState(true);
   const [sessionMessage, setSessionMessage] = useState(null);
 
+  // El token también se expone por el contexto. Doce componentes hacen
+  // `const { token } = useAuth()` y dos de ellos cortan con `if (!token) return`
+  // antes de pedir datos: sin esto se quedaban cargando para siempre, porque la
+  // guarda nunca dejaba pasar y el estado de carga no llegaba a limpiarse.
+  const [token, setTokenState] = useState(null);
+
   // Evita que varias respuestas 401 seguidas disparen varios cierres de sesión.
   const cerrandoSesion = useRef(false);
 
   /**
    * El token vive en un único sitio (`localStorage.authToken`) y se reparte a
-   * los dos caminos que salen hacia el backend:
+   * los tres caminos que salen hacia el backend:
    *   - `apiClient`, que usan las pantallas ya migradas.
    *   - el interceptor de `utils/api.js`, que cubre las llamadas a `fetch` que
    *     todavía no se han migrado.
-   * Si solo se alimentara uno, media aplicación perdería la sesión.
+   *   - el propio contexto, para los componentes que lo mandan a mano.
+   * Si solo se alimentara uno, parte de la aplicación perdería la sesión.
    */
-  const repartirToken = useCallback((token) => {
-    guardarToken(token);
-    setAuthToken(token || null);
+  const repartirToken = useCallback((nuevoToken) => {
+    guardarToken(nuevoToken);
+    setAuthToken(nuevoToken || null);
+    setTokenState(nuevoToken || null);
   }, []);
 
   const limpiarSesionLocal = useCallback(() => {
@@ -36,6 +44,7 @@ export const AuthProvider = ({ children }) => {
     }
     borrarToken();
     setAuthToken(null);
+    setTokenState(null);
     setUser(null);
     setIsAuthenticated(false);
     setUserPermissions([]);
@@ -46,16 +55,16 @@ export const AuthProvider = ({ children }) => {
     // backend rechazaría todo y la interfaz quedaría vacía aparentando estar
     // dentro.
     const storedUser = localStorage.getItem('authUser');
-    const token = leerToken();
+    const tokenGuardado = leerToken();
 
-    if (storedUser && token) {
+    if (storedUser && tokenGuardado) {
       const parsed = JSON.parse(storedUser);
       // El servidor devuelve `userId`; algunas pantallas usan `id`. Se
       // mantienen los dos para que ninguna quede a medias.
       if (!parsed.id && parsed.userId) parsed.id = parsed.userId;
       if (!parsed.userId && parsed.id) parsed.userId = parsed.id;
 
-      repartirToken(token);
+      repartirToken(tokenGuardado);
       setUser(parsed);
       setIsAuthenticated(true);
 
@@ -112,11 +121,11 @@ export const AuthProvider = ({ children }) => {
 
     // El token no se guarda dentro del perfil: va aparte, y el perfil queda
     // limpio en localStorage.
-    const { token, ...perfil } = userData;
+    const { token: tokenRecibido, ...perfil } = userData;
     perfil.id = userData.userId;
     perfil.userId = userData.userId;
 
-    repartirToken(token);
+    repartirToken(tokenRecibido);
     localStorage.setItem('authUser', JSON.stringify(perfil));
     setUser(perfil);
     setIsAuthenticated(true);
@@ -157,6 +166,9 @@ export const AuthProvider = ({ children }) => {
     userPermissions,
     hasPermission,
     refreshPermissions,
+    // Para los componentes que todavía llaman a `fetch` a mano y mandan la
+    // cabecera ellos mismos.
+    token,
     sessionMessage,
     clearSessionMessage: () => setSessionMessage(null),
   };

@@ -38,6 +38,7 @@ Thumbs.db
 GEMINI.md
 roadmap.md
 *.md.bak
+AUDITORIA.md
 
 # Cache de la herramienta de diseño (la configuración sí se versiona)
 .impeccable/hook.cache.json

@@ -13,7 +13,9 @@ const ActivityBinnacle = () => {
     const { token } = useAuth();
 
     useEffect(() => {
-        if (!token) return;
+        // Sin sesion no hay nada que pedir, pero hay que salir del estado de carga:
+        // si no, la bitacora se queda con el indicador girando indefinidamente.
+        if (!token) { setLoading(false); return; }
         fetchActivities();
 
         // Refresh every minute

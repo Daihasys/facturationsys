@@ -15,7 +15,8 @@ const DollarDisplay = ({ compact = false }) => {
   const [searchDate, setSearchDate] = useState('');
 
   useEffect(() => {
-    if (!token) return;
+    // Sin sesion no hay nada que pedir, pero hay que salir del estado de carga.
+    if (!token) { setLoading(false); return; }
 
     const fetchDollarPrice = async () => {
       const primaryApiUrl = 'https://ve.dolarapi.com/v1/dolares/oficial';

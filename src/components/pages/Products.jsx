@@ -206,8 +206,10 @@ const Products = () => {
                       onError={(e) => { e.target.onerror = null; e.target.src = boxIcon; }}
                     />
                   </td>
-                  <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-700 font-medium">{product.name}</td>
-                  <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-500 max-w-sm">{product.description || 'N/A'}</td>
+                  <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-700 font-medium max-w-[16rem] truncate" title={product.name}>{product.name}</td>
+                  {/* Sin truncado, una descripción larga estiraba la fila y
+                      empujaba la columna de acciones fuera de la vista. */}
+                  <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-500 max-w-sm truncate" title={product.description || ''}>{product.description || 'N/A'}</td>
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-gray-700">${(product.precio_venta || 0).toFixed(2)}</td>
                   <td className="py-3 px-6 border-b border-havelock-blue-100 text-sm text-center">
                     <div className="flex items-center justify-center gap-2">

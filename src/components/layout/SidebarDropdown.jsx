@@ -42,7 +42,7 @@ export function SidebarDropdown({ icon, text, children, active, requiredPermissi
         `}
       >
         {icon}
-        <span className={`overflow-hidden whitespace-nowrap ${expanded ? "w-48 ml-3" : "w-0"}`}>
+        <span className={`overflow-hidden truncate ${expanded ? "w-48 ml-3" : "w-0"}`}>
           {text}
         </span>
         {!expanded && <span className="sr-only">{text}</span>}

@@ -315,7 +315,7 @@ function Sales() {
                       )}
                     </div>
                     <div className="flex items-center justify-between mb-1">
-                      <h3 className="font-semibold text-sm">{product.name}</h3>
+                      <h3 className="font-semibold text-sm truncate min-w-0" title={product.name}>{product.name}</h3>
                       <span className={`text-xs ${(product.stock || 0) === 0 ? 'text-red-600 font-bold' : (product.stock || 0) <= 10 ? 'text-yellow-700 font-bold' : 'text-gray-500'}`}>
                         {(product.stock || 0) === 0 ? 'Agotado' : `${product.stock} uds`}
                       </span>

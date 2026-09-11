@@ -104,13 +104,17 @@ export default function Sidebar({ children }) {
               aria-expanded={isDropdownOpen}
               aria-label={`Cuenta de ${user?.name || 'invitado'}. Abrir menú`}
               className={`w-full flex items-center rounded-lg p-1 hover:bg-havelock-blue-300 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-havelock-blue-100 ${expanded ? "" : "justify-center"}`}
-              title={expanded ? "Más opciones" : `${user?.name || 'Invitado'} · Más opciones`}
+              title={`${user?.name || 'Invitado'}${user?.role ? ` · ${user.role}` : ''} · Más opciones`}
             >
               <img src={userIcon} alt="" className="w-10 h-10 rounded-md shrink-0" />
-              <span className={`overflow-hidden flex items-center justify-between ${expanded ? "w-48 ml-3" : "w-0"}`}>
-                <span className="leading-4 text-left whitespace-nowrap">
-                  <span className="block font-semibold text-white">{user?.name || "Guest"}</span>
-                  <span className="block text-xs text-havelock-blue-100">{user?.role || "No Role"}</span>
+              {/* `min-w-0` + `truncate`: sin el primero, flexbox no deja encoger
+                  el bloque de texto por debajo de su contenido; sin el segundo,
+                  `overflow-hidden` corta el nombre a media letra en vez de
+                  rematarlo con puntos suspensivos. Los dos hacen falta. */}
+              <span className={`overflow-hidden flex items-center gap-2 ${expanded ? "w-48 ml-3" : "w-0"}`}>
+                <span className="leading-4 text-left min-w-0 flex-1">
+                  <span className="block font-semibold text-white truncate">{user?.name || "Guest"}</span>
+                  <span className="block text-xs text-havelock-blue-100 truncate">{user?.role || "No Role"}</span>
                 </span>
                 <MoreVertical size={20} aria-hidden="true" className="text-havelock-blue-100 shrink-0" />
               </span>
@@ -224,7 +228,7 @@ export function SidebarItem({ icon, text, active, alert, onClick, to, requiredPe
         {/* Sin transición de ancho: nueve de estas animándose a la vez eran la
             causa de que el colapso se sintiera pesado. */}
         <span
-          className={`overflow-hidden whitespace-nowrap ${expanded ? "w-52 ml-3" : "w-0"
+          className={`overflow-hidden truncate ${expanded ? "w-52 ml-3" : "w-0"
             }`}
         >
           {/* Texto de la opción, se oculta cuando la barra está colapsada */}
